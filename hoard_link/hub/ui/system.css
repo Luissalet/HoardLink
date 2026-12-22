@@ -189,7 +189,7 @@ dialog.md-dialog .md-field{font-size:var(--hoard-f1)}dialog.md-dialog .md-foot{b
 #sys .t-row .t-tag:is(.high,.urgent,.t-tag){height:16px;padding:0;background:none;box-shadow:none;font:500 var(--hoard-f0)/18px var(--hoard-sans);color:var(--hoard-tinta-3)}#sys .t-row .t-tag.high{color:var(--hoard-acento-tinta)}#sys .t-row .t-tag.urgent{color:var(--hoard-peligro-tinta)}
 /* On the phone the bar is the same on every page: where one is, the sphere and three keys. The mode is under More; a page called as its section does not say it twice */
 @media (max-width:760px){
- .mz-top .md-slot{display:none!important}.mz-top .fin{margin-left:auto}#sys .hub-page-heading.igual>div:first-child{display:none}
+ .mz-top .md-slot{display:none!important}.mz-top .fin{margin-left:auto}#sys .hub-page-heading.igual>div:first-child,#sys .hub-page-heading.igual:has(#hub-page-actions:empty){display:none}
  #sys .hub-page-heading{position:static;flex-wrap:nowrap}#sys #hub-page-actions,#sys #hub-page-actions>div{flex-wrap:nowrap}#sys .hub-page-heading>div:first-child{flex:none}#sys #hub-page-actions{flex:1;min-width:0;overflow-x:auto;scrollbar-width:none;padding:4px 1px;margin-left:auto}#sys #hub-page-actions>*{flex:none}#sys #hub-page-actions>:first-child{margin-left:auto}#sys #hub-page-actions .h-tecl,#sys #hub-page-actions kbd{display:none}
  #sys .hub-home-status>*,#sys .hub-home-status>*:first-child{padding:12px 0}#sys .hub-home-status>*+*{border-left:0;border-top:1px solid var(--hoard-linea-suave)}
  #sys .sm-actions{flex:1 0 100%;flex-wrap:nowrap}#sys .sm-actions .h-btn{flex:1 1 auto;min-height:40px}#sys .sm-actions .h-btn-i{flex:0 0 44px}
