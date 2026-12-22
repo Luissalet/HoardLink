@@ -658,7 +658,7 @@ class TalkFacet(Facet):
         return {"text": two(f"No encuentro la fecha de «{subject}».", f"I cannot find the date of “{subject}”."), "lines": lines}
 
     def _answer_pending(self, _step: dict[str, Any], _context: dict[str, Any]) -> dict[str, Any]:
-        rows = self._waiting()
+        rows = [r for r in self._waiting() if r.get("group") != "notice"]      # a notice tells; it asks for nothing
         lines = [{"title": r["title"], "uri": r["uri"], "app": r["app"], "detail": two(f"{r['app_name']}" + (f", {r['count']} cambios" if r["count"] > 1 else ""),
                                                                                      f"{r['app_name']}" + (f", {r['count']} changes" if r["count"] > 1 else ""))} for r in rows[:30]]
         if not rows:

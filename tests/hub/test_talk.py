@@ -156,6 +156,13 @@ def test_what_waits_for_a_decision_and_its_changes(house):
     assert names[:2] == ["Memoria", "Conserva"] and "Kafka" in names and "caduca" in names
 
 
+def test_a_notice_is_not_something_to_decide(house):
+    base = {"text": "", "app_name": "Hub", "uri": "", "n": 1, "ref": {}, "at": 0, "expires": None, "app": "hub"}
+    house.hub.parts["waiting"] = SimpleNamespace(rows=lambda: [{**base, "id": "n1", "kind": "notice", "title": "Te lo recuerdo mañana, 10:00"}, {**base, "id": "p1", "kind": "proposal", "title": "Contrato de la Barca"}])
+    house.understands({"do": "answer", "about": "pending"})
+    assert ask(house, "read", {"text": "?"})["plan"]["steps"][0]["title"]["es"] == "Hay 1 cosa por decidir: Contrato de la Barca."
+
+
 def test_after_a_question_the_answers_come_first(house, monkeypatch):
     sent = []
     monkeypatch.setattr(contract, "app_request", lambda app, method, path, body=None, *, timeout=5.0: sent.append(body) or (201, {"turn_id": "b" * 32, "encoding": "adpcm", "max_seconds": 180}))
