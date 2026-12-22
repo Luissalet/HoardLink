@@ -8,7 +8,7 @@
   const ready = Promise.all([import('/ui/desk_text.js'), import('/api/family/gestures.js').catch(() => null)]).then(([t, g]) => { T = t; G = g ? {...window.hoardGestures, ...g} : window.hoardGestures; });
   const h = html => T.el(html), esc = s => T.esc(s), L = o => T.L(o), tr = (a, b) => T.tr(a, b), short = n => T.appName(n);
   const apps = p => [...new Set((p.apps || []).map(a => short(a.name)))].join(', ');
-  const mark = app => { const i = h(`<img class="cn-app" src="/api/apps/${encodeURIComponent(app)}/icon" alt="">`); if (app === 'hub') i.src = '/ui/hub-icon.svg'; i.onerror = () => i.replaceWith(h(`<span>${T.icon('bolt')}</span>`)); return i; };
+  const mark = app => { const i = h(`<img class="cn-app" src="/api/apps/${encodeURIComponent(app)}/icon?size=128" alt="">`); if (app === 'hub') i.src = '/ui/hub-icon.svg'; i.onerror = () => i.replaceWith(h(`<span>${T.icon('bolt')}</span>`)); return i; };
   const cell = html => h(`<table><tbody>${html}</tbody></table>`).querySelector('tr');
 
   // -- one thing to do: with what, and the button -------------------------------------------------------------------

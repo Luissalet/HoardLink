@@ -163,6 +163,10 @@
     window.hubEvents?.state((on) => { $("#events-live").textContent = t(on ? "live_on" : "live_off"); $("#events-live").classList.toggle("off", !on); });
     window.__hubEventPoll = hubPulse(2500, async () => {
       let r;
+      if (!lastId) {                                             // from now on: what went before is read when somebody opens Events
+        const head = await api("/api/events?limit=1").catch(() => null); if (!head?.ok) return;
+        lastId = head.last_id || 0; if (lastId) { $("#events-badge").textContent = String(lastId); return; }
+      }
       try { r = await api(`/api/events?since_id=${lastId}&limit=200&order=asc`); } catch (e) { r = { ok: false }; }
       if (!r.ok || !r.events || !r.events.length) return;
       for (const ev of r.events) { events.unshift(ev); lastId = Math.max(lastId, ev.id); }
@@ -454,7 +458,7 @@
     for (const r of rows) {
       const row = el("tr", "repo-row"); row.tabIndex = 0;
       const nameTd = el("td", "repo-name");
-      if (r.app) { const img = el("img", "repo-icon"); img.src = (window.hubAppIcon ? window.hubAppIcon(r.app) : `/api/apps/${encodeURIComponent(r.app)}/icon`); img.alt = ""; img.width = 20; img.height = 20; nameTd.appendChild(img); }
+      if (r.app) { const img = el("img", "repo-icon"); img.src = (window.hubAppIcon ? window.hubAppIcon(r.app) : `/api/apps/${encodeURIComponent(r.app)}/icon?size=128`); img.alt = ""; img.width = 20; img.height = 20; nameTd.appendChild(img); }
       else nameTd.appendChild(el("span", "repo-icon ph", (r.name[0] || "?").toUpperCase()));
       nameTd.appendChild(document.createTextNode(r.name));
       row.appendChild(nameTd);

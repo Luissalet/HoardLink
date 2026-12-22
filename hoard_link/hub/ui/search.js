@@ -250,7 +250,7 @@
   }
   function icon(appId) {
     const img = el("img", "sr-icon"); img.alt = ""; img.width = img.height = 20;
-    img.src = window.hubAppIcon ? window.hubAppIcon(appId) : `/api/apps/${encodeURIComponent(appId)}/icon`;
+    img.src = window.hubAppIcon ? window.hubAppIcon(appId) : `/api/apps/${encodeURIComponent(appId)}/icon?size=128`;
     img.onerror = () => { if (!img.src.endsWith("/ui/fallback-icon.svg")) img.src = "/ui/fallback-icon.svg"; };
     return img;
   }

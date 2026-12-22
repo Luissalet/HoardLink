@@ -81,15 +81,17 @@ let rows = []; let timer = 0; let after = 0; let none = false; const spots = new
 const waiting = (r) => r.state !== 'running' && (r.es || r.en);
 const text = (r) => (es() ? r.es || r.en : r.en || r.es);
 const longest = () => Math.max(0, ...[...pending.values()].map((t) => Date.now() - t));
+let asking = false;                   // on a slow line every answer is late: one question about it at a time, or they are all of the line
 async function look() {
-  clearTimeout(timer); if (none) return;
+  clearTimeout(timer); if (none || asking) return;
   const due = longest() >= QUIET_MS || Date.now() < after || rows.length || spots.size;
   if (!due) return;
   if (!document.hidden) {
+    asking = true;
     try {
       const r = await plain.call(window, WAITS, { credentials: 'same-origin', headers: { 'X-Hoard-Request': '1', 'X-Hoard-Passive': '1' } });
       if (r.status === 404) { none = true; rows = []; } else if (r.ok) rows = ((await r.json()).waits || []).filter(waiting);
-    } catch { rows = []; }
+    } catch { rows = []; } finally { asking = false; }
     draw();
   }
   clearTimeout(timer); const busy = rows.length || pending.size || Date.now() < after;

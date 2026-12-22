@@ -18,7 +18,7 @@
   const stateSaid = app => app.where ? stateText(app.state === 'down' ? 'down' : stateOf(app)) + ' · ' + place(app.where) : stateText(stateOf(app));      // stopped on another machine is stopped, not missing here
   const rank = {running: 0, starting: 1, unknown: 2, foreign: 3, asleep: 4, down: 5, unavailable: 6};
   const sorted = list => [...list].sort((a, b) => (rank[stateOf(a)] - rank[stateOf(b)]) || a.name.localeCompare(b.name));
-  const icon = app => window.hubAppIcon ? window.hubAppIcon(app.id) : '/api/apps/' + encodeURIComponent(app.id) + '/icon';
+  const icon = app => window.hubAppIcon ? window.hubAppIcon(app.id) : '/api/apps/' + encodeURIComponent(app.id) + '/icon?size=128';
   function img(app, size) {
     const i = node('img'); i.loading = 'lazy'; i.src = icon(app); i.alt = ''; i.width = i.height = size;      // lazy first: with the address in place it is already on its way
     i.onerror = () => { if (!i.src.endsWith('/ui/fallback-icon.svg')) i.src = '/ui/fallback-icon.svg'; };

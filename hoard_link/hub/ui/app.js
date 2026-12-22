@@ -240,6 +240,7 @@
       const revision = app.icon_revision || "missing";
       const available = app.has_icon ? "1" : "0";
       if (url.searchParams.get("revision") === revision && url.searchParams.get("available") === available) continue;
+      if (!url.searchParams.get("size")) url.searchParams.set("size", "128");      // the original is over a megabyte
       url.searchParams.set("available", available);
       url.searchParams.set("revision", revision);
       img.src = url.href;
