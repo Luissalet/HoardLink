@@ -283,6 +283,22 @@ def test_a_journal_is_read_again_only_where_it_grew(two):
     assert [r["id"] for r in facet.lines()] == ["demo:z"]
 
 
+def test_a_step_of_an_errand_names_the_thing_when_its_app_did_not(two):
+    hub, demo, _otra = two
+    facet, store, session = hub.facet("changes"), hub.facet("flows"), "mat-20261222-abcdefgh"
+    with open(demo.w.e.journal.path, "a", encoding="utf-8") as fh:                                          # an app with an older copy
+        for n, (of, title) in enumerate(((session, "Impuesto"), ("mat-20261222-unknownn", "Otro"))):
+            fh.write(json.dumps({"v": 1, "kind": "write", "id": f"w{n}", "ts": time.time() + n / 10, "app": "demo", "tool": "file_add", "agent": "hub", "session": of,
+                                 "reason": f"Archiva el papel: {title}", "ids": [], "objects": [], "ok": True, "undoable": True, "before": {"last": 1}}) + "\n")
+    step = {"id": "s1", "app": "demo", "tool": "file_add", "arguments": {}, "status": "running"}
+    store._save({"flow_id": session, "title": "Impuesto", "steps": [step]})
+    assert [r["things"] for r in facet.lines()] == [[], []]
+    store._save({"flow_id": session, "title": "Impuesto", "steps": [{**step, "status": "done", "result": {"uri": "hoard://demo/paper/7", "title": "Impuesto de bienes"}}]})
+    groups = {g["key"]: g for g in ask(hub, "/api/changes/groups?by=thing")[1]["groups"]}
+    assert groups["hoard://demo/paper/7"]["title"] == "Impuesto de bienes" and groups["app:demo"]["reasons"] == ["Archiva el papel: Otro"]
+    assert [c["id"] for c in ask(hub, "/api/changes?uri=hoard://demo/paper/7")[1]["changes"]] == ["demo:w0"]
+
+
 def test_moments_as_a_person_writes_them():
     noon = datetime(2026, 12, 22, 12, 0).timestamp()
     at = lambda *a: datetime(*a).timestamp()  # noqa: E731

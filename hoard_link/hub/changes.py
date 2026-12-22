@@ -157,6 +157,7 @@ class ChangesFacet(Facet):
         self._plans: dict[str, dict[str, Any]] = {}
         self._db: Optional[Database] = None
         self._running: set[str] = set()
+        self._errands: dict[str, dict[str, dict[str, str]]] = {}          # what each errand of the Hub wrote, by tool
         try:
             saved = json.loads(self._kept.read_text(encoding="utf-8"))
             self._remote = {str(k): v for k, v in saved.items() if isinstance(v, dict)} if isinstance(saved, dict) else {}
@@ -255,8 +256,35 @@ class ChangesFacet(Facet):
                     out += tail.shown[1]
             except OSError:
                 logger.warning("the journal of %s could not be read", app.id, exc_info=True)
+        self._from_errands(out)
         out.sort(key=lambda r: (r["at"], r["id"]))
         return out
+
+    def _from_errands(self, rows: list[dict[str, Any]]) -> None:
+        """Name the thing in a line whose app only noted that a tool of its was called, when the call was a step of an errand of the
+        Hub: the errand kept what came out of it. The rows are the ones held between two reads, so each is named once."""
+        bare = [r for r in rows if r["session"].startswith("mat-") and r["what"] == "write" and not any(t.get("title") for t in r["things"])]
+        store = self.hub.facet("flows") if bare else None
+        if store is None:
+            return
+        flows = None
+        for row in bare:
+            made = self._errands.get(row["session"])
+            if made is None:
+                flows = store._load() if flows is None else flows
+                steps = (flows.get(row["session"]) or {}).get("steps") or ()
+                made = {s["tool"]: {"uri": s["result"]["uri"], "title": str(s["result"].get("title") or "")}
+                        for s in steps if isinstance(s.get("result"), dict) and str(s["result"].get("uri") or "").startswith("hoard://")}
+                if all(s.get("status") == "done" for s in steps):         # one still going is looked at again
+                    self._errands[row["session"]] = made
+            if row["tool"] in made:
+                self._name_row(row, made[row["tool"]])
+
+    def _name_row(self, row: dict[str, Any], thing: dict[str, str]) -> None:
+        app = self.hub.get(thing["uri"].split("/")[2])
+        row["things"] = [dict(thing)]
+        if app is not None:
+            row.update(app=app.id, app_name=self._name(app, app.id))
 
     def _shown(self, host: Any, row: dict[str, Any], line: Optional[dict[str, Any]]) -> dict[str, Any]:
         named = str((line or {}).get("app") or "")
