@@ -35,7 +35,7 @@
       ? text(`${d.loaded} cargadas, ${d.asleep} en reposo, ${mb(d.memory_mb)}`, `${d.loaded} loaded, ${d.asleep} asleep, ${mb(d.memory_mb)}`)
       : text("El anfitrión está parado.", "The app host is stopped.")));
     box.append(tools);
-    const table = el("table", "family-table"), head = el("tr");
+    const table = el("table", "hub-table"), head = el("tr");
     for (const name of [["App", "App"], ["Estado", "State"], ["Memoria", "Memory"], ["Sin uso", "Unused"], ["", ""]]) head.append(el("th", "", text(...name)));
     table.append(head);
     for (const a of d.apps) {

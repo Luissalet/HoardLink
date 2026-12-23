@@ -88,24 +88,24 @@
     li.append(main);
     // One button stands out: what the line is for. Done and tomorrow are flat, the rest is in the menu.
     const actions = el('div', 'sm-actions'), opens = line.action && line.url;
-    if (opens) actions.append(button(text(line.action), 'h-btn h-btn-s', () => open(line)));
-    actions.append(button(tr('Hecho', 'Done'), 'h-btn h-btn-s' + (opens ? ' h-btn-0' : ''), () => act(line, 'done', tr('Hecho', 'Done'))));
+    if (opens) actions.append(button(text(line.action), 'small', () => open(line)));
+    actions.append(button(tr('Hecho', 'Done'), opens ? 'ghost small' : 'small', () => act(line, 'done', tr('Hecho', 'Done'))));
     const later = (until, label, said) => ({label, run: () => act(line, 'snooze', said, {until})});
     const tomorrow = later('tomorrow', tr('Posponer a mañana', 'Put off to tomorrow'), tr('Pospuesto a mañana', 'Put off to tomorrow'));
-    actions.append(button(tomorrow.label, 'h-btn h-btn-0 h-btn-s sm-later', tomorrow.run));
-    const more = button('…', 'h-btn h-btn-0 h-btn-s h-btn-i sm-more', async () => (await desk).menu(more, [
+    actions.append(button(tomorrow.label, 'ghost small sm-later', tomorrow.run));
+    const more = button('…', 'ghost small sm-more', () => menu(text(line.title), [
       later('+3h', tr('Posponer 3 horas', 'Put off for 3 hours'), tr('Pospuesto 3 horas', 'Put off for 3 hours')),
       beforeEvening() && later('evening', tr('Posponer a esta tarde', 'Put off to this evening'), tr('Pospuesto a esta tarde', 'Put off to this evening')),
       later('week', tr('Posponer a la semana que viene', 'Put off to next week'), tr('Pospuesto a la semana que viene', 'Put off to next week')),
       '-', {label: tr('Apartar', 'Set aside'), run: () => act(line, 'dismiss', tr('Apartado', 'Set aside'))},
       !child && {label: tr('Silenciar este tipo', 'Silence this type'), detail: text(line.kind_name), run: () => act(line, 'mute', tr(`«${text(line.kind_name)}» ya no saldrá`, `“${text(line.kind_name)}” will not show again`))},
     ]));
-    more.setAttribute('aria-label', tr(`Más para «${text(line.title)}»`, `More for “${text(line.title)}”`)); more.setAttribute('aria-haspopup', 'menu');
-    desk.then(m => { more.innerHTML = m.icon('more'); }, () => {});
+    more.setAttribute('aria-label', tr(`Más para «${text(line.title)}»`, `More for “${text(line.title)}”`)); more.setAttribute('aria-haspopup', 'dialog');
     actions.append(more); li.append(actions);
     return li;
   }
-  const desk = import('/ui/desk_text.js');
+  /** What else can be done with a line. */
+  const menu = (title, rows) => import('/ui/page_parts.js').then(({dialog, node, button: made}) => dialog(title, (body, close) => body.append(node('div', 'pg-list', rows.filter(row => row && row !== '-').map(row => node('div', 'pg-actions', made(row.label + (row.detail ? `: ${row.detail}` : ''), () => { close(); return row.run(); })))))));
   const beforeEvening = () => new Date().toTimeString().slice(0, 5) < ((data?.hours || []).find(h => h.sphere === data.sphere)?.evening || '19:00');
   let newsOnly = false;                            // under «Por decidir» what waits is already said above
   const news = () => (data?.sections || []).filter(s => s.lines.length && !(newsOnly && ['due', 'waiting'].includes(s.id)));

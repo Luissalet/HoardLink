@@ -68,7 +68,7 @@ def _text(es: str, en: str) -> dict[str, str]:
 
 class YesterdayFacet(Facet):
     id = "yesterday"
-    ui_scripts = ("yesterday_apps.js",)
+    ui_scripts = ("page_tabs.js",)
 
     def __init__(self, hub: Any):
         super().__init__(hub)

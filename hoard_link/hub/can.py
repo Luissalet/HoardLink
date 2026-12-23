@@ -63,7 +63,7 @@ CHOSEN = 0.12               # what is chosen goes before what a sentence might n
 
 class CanFacet(Facet):
     id = "can"
-    ui_scripts = ("can.js",)
+    ui_scripts = ("page_tabs.js",)
 
     def __init__(self, hub: Any):
         super().__init__(hub)

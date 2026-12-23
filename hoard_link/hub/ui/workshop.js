@@ -32,15 +32,15 @@
       delivered: tr(`entregado, ${commits}`, `handed in, ${commits}`), conflict: w.error ? pickLang(w.error).split('\n')[0].replace(/\.$/, '') : tr('choca con lo nuevo del PC', 'clashes with the newest code'), tests_failed: tr('las pruebas no pasan', 'the tests do not pass'),
       kept: tr('conservado', 'kept'), discarded: tr('descartado', 'discarded'), stopped: w.why ? L(w.why) : tr('parado', 'stopped'), failed: w.error ? pickLang(w.error).split('\n')[0] : tr('no ha entregado nada', 'it handed in nothing')})[w.state] || w.state;
   }
-  const act = (id, what, label, {worker = '', cls = '', off = false} = {}) => `<button type="button" class="h-btn h-btn-s ${cls}" data-do="${what}" data-id="${esc(id)}" data-w="${esc(worker)}"${off ? ' disabled' : ''}>${esc(label)}</button>`;
+  const act = (id, what, label, {worker = '', cls = '', off = false} = {}) => `<button type="button" class="small small ${cls}" data-do="${what}" data-id="${esc(id)}" data-w="${esc(worker)}"${off ? ' disabled' : ''}>${esc(label)}</button>`;
   function decisions(id, states, worker = '', moving = false) {
     const has = (...s) => states.some(x => s.includes(x)), out = [];
-    if (has(...ASKS)) out.push(act(id, 'keep', states.length > 1 && !worker ? tr('Conservar todo', 'Keep all') : tr('Conservar', 'Keep'), {worker, cls: 'h-btn-1', off: moving}));
+    if (has(...ASKS)) out.push(act(id, 'keep', states.length > 1 && !worker ? tr('Conservar todo', 'Keep all') : tr('Conservar', 'Keep'), {worker, cls: 'primary small', off: moving}));
     if (has(...LIVE)) out.push(act(id, 'stop', states.length > 1 && !worker ? tr('Parar todo', 'Stop all') : tr('Parar', 'Stop'), {worker, off: moving}));
-    if (has(...ASKS, 'stopped', 'failed')) out.push(act(id, 'discard', states.length > 1 && !worker ? tr('Descartar todo', 'Discard all') : tr('Descartar', 'Discard'), {worker, cls: 'h-btn-0', off: moving}));
+    if (has(...ASKS, 'stopped', 'failed')) out.push(act(id, 'discard', states.length > 1 && !worker ? tr('Descartar todo', 'Discard all') : tr('Descartar', 'Discard'), {worker, cls: 'ghost small', off: moving}));
     return out;
   }
-  function bar(w) { return w.state === 'working' && w.progress != null ? `<div class="h-prog" role="progressbar" aria-label="${esc(w.name)}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(w.progress * 100)}" style="--v:${w.progress}"></div>` : ''; }
+  function bar(w) { return w.state === 'working' && w.progress != null ? `<div class="pg-bar" role="progressbar" aria-label="${esc(w.name)}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(w.progress * 100)}" style="--v:${w.progress}"></div>` : ''; }
   function agent(o, w, alone) {
     const id = `${o.id}/${w.key}`, shown = alone || open.has(id), full = whole.get(o.id)?.workers.find(x => x.key === w.key);
     const name = (w.part || o.title).split('\n')[0], when = LIVE.includes(w.state) ? (w.started ? span(w.seconds) : '') : w.ended ? ago(w.ended) : '';
@@ -62,8 +62,8 @@
       ${commits.length ? `<ul class="en-commits">${commits.map(c => `<li><code>${esc(c.short)}</code><span>${esc(c.subject)}</span>${many ? `<small>${esc(c.repo)}</small>` : ''}</li>`).join('')}</ul>` : ''}
       ${w.stat ? `<details class="en-mas"><summary>${esc(changed(w.stat))}</summary><pre>${esc(w.stat)}</pre></details>` : ''}
       ${w.dirty && !live ? `<p class="en-dato">${esc(tr(`${count(w.dirty, 'fichero', 'ficheros', 'file', 'files')} sin commit, no cuenta`, `${count(w.dirty, 'fichero', 'ficheros', 'file', 'files')} not committed: not counted`))}</p>` : ''}
-      ${w.worker && !['kept', 'discarded'].includes(w.state) && !live ? `<form class="en-sigue" data-id="${esc(o.id)}" data-w="${esc(w.key)}"><input class="h-campo" name="message" autocomplete="off" aria-label="${esc(tr('Qué cambiar', 'What to change'))}" placeholder="${esc(tr('Qué cambiar', 'What to change'))}"><button class="h-btn h-btn-s">${esc(['conflict', 'tests_failed'].includes(w.state) ? tr('Que lo arregle', 'Have it fixed') : tr('Que siga', 'Go on'))}</button></form>` : ''}
-      <div class="en-acc">${decisions(o.id, [w.state], w.key, !!w.moving).join('')}${w.session ? act(o.id, 'chat', tr('Ver su chat', 'See its chat'), {worker: w.key, cls: 'h-btn-0'}) : ''}${alone && !LIVE.includes(w.state) && !ASKS.includes(w.state) ? act(o.id, 'remove', tr('Quitar de la lista', 'Take off the list'), {cls: 'h-btn-0'}) : ''}</div></div>`;
+      ${w.worker && !['kept', 'discarded'].includes(w.state) && !live ? `<form class="en-sigue" data-id="${esc(o.id)}" data-w="${esc(w.key)}"><input class="" name="message" autocomplete="off" aria-label="${esc(tr('Qué cambiar', 'What to change'))}" placeholder="${esc(tr('Qué cambiar', 'What to change'))}"><button class="small">${esc(['conflict', 'tests_failed'].includes(w.state) ? tr('Que lo arregle', 'Have it fixed') : tr('Que siga', 'Go on'))}</button></form>` : ''}
+      <div class="en-acc">${decisions(o.id, [w.state], w.key, !!w.moving).join('')}${w.session ? act(o.id, 'chat', tr('Ver su chat', 'See its chat'), {worker: w.key, cls: 'ghost small'}) : ''}${alone && !LIVE.includes(w.state) && !ASKS.includes(w.state) ? act(o.id, 'remove', tr('Quitar de la lista', 'Take off the list'), {cls: 'ghost small'}) : ''}</div></div>`;
   }
   function order(o) {
     const alone = o.workers.length === 1, shown = open.has(o.id), live = o.workers.filter(w => LIVE.includes(w.state)), asks = o.workers.filter(w => ASKS.includes(w.state));
@@ -72,16 +72,16 @@
       ...[['kept', 'conservado', 'conservados', 'kept'], ['discarded', 'descartado', 'descartados', 'discarded'], ['failed', 'sin entregar', 'sin entregar', 'without handing in']].map(([s, uno, es, en]) => { const n = o.workers.filter(w => w.state === s).length; return n ? `${n} ${tr(n === 1 ? uno : es, en)}` : ''; })].filter(Boolean).join(', ');
     const about = [o.repos.join(', '), alone ? o.workers[0].node_name : count(o.workers.length, 'agente', 'agentes', 'agent', 'agents'), o.until && live.length ? tr(`hasta las ${clock(o.until)}`, `until ${clock(o.until)}`) : ''].filter(Boolean).join(', ');
     return `<button type="button" class="en-cab en-enc is-plain" data-do="open" data-id="${esc(o.id)}" aria-expanded="${shown}"><span><b>${esc(o.title)}</b><small>${esc(about)}</small></span>
-      <span class="en-va"${asks.length ? ' data-pide' : ''}>${share != null ? `<div class="h-prog" role="progressbar" aria-label="${esc(o.title)}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(share * 100)}" style="--v:${share}"></div>` : ''}<span title="${esc(state)}">${esc(state)}</span></span><time>${esc(ago(o.created))}</time></button>
-      ${shown ? `<div class="en-cuerpo">${o.goal && o.goal !== o.title ? `<p class="en-parte">${esc(o.goal)}</p>` : ''}<ul>${o.workers.map(w => agent(o, w, alone)).join('')}</ul>${alone ? '' : `<div class="en-acc">${decisions(o.id, o.workers.map(w => w.state), '', o.workers.some(w => w.moving)).join('')}${live.length || asks.length ? '' : act(o.id, 'remove', tr('Quitar de la lista', 'Take off the list'), {cls: 'h-btn-0'})}</div>`}</div>` : ''}`;
+      <span class="en-va"${asks.length ? ' data-pide' : ''}>${share != null ? `<div class="pg-bar" role="progressbar" aria-label="${esc(o.title)}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(share * 100)}" style="--v:${share}"></div>` : ''}<span title="${esc(state)}">${esc(state)}</span></span><time>${esc(ago(o.created))}</time></button>
+      ${shown ? `<div class="en-cuerpo">${o.goal && o.goal !== o.title ? `<p class="en-parte">${esc(o.goal)}</p>` : ''}<ul>${o.workers.map(w => agent(o, w, alone)).join('')}</ul>${alone ? '' : `<div class="en-acc">${decisions(o.id, o.workers.map(w => w.state), '', o.workers.some(w => w.moving)).join('')}${live.length || asks.length ? '' : act(o.id, 'remove', tr('Quitar de la lista', 'Take off the list'), {cls: 'ghost small'})}</div>`}</div>` : ''}`;
   }
 
   // ------------------------------------------------------------------ drawing: only the orders that changed, and never one where something is being written
   function draw() {
     if (!list) return;
-    if (!data) { list.replaceChildren(el('div', 'h-carga', tr('Leyendo', 'Reading'))); return; }
+    if (!data) { list.replaceChildren(el('div', 'hint', tr('Leyendo', 'Reading'))); return; }
     list.previousSibling.querySelector('h2').textContent = tr('Encargos', 'Orders');
-    if (!data.orders.length) { drawn.clear(); list.innerHTML = `<li class="h-vacio"><b>${esc(tr('Aún no hay encargos', 'No orders yet'))}</b></li>`; return; }
+    if (!data.orders.length) { drawn.clear(); list.innerHTML = `<li class="hub-empty"><b>${esc(tr('Aún no hay encargos', 'No orders yet'))}</b></li>`; return; }
     const ids = new Set(data.orders.map(o => o.id));
     for (const node of [...list.children]) if (!ids.has(node.dataset.id)) { drawn.delete(node.dataset.id); node.remove(); }
     data.orders.forEach((o, i) => {
@@ -144,7 +144,7 @@
   }
   function machines(message) {
     const top = root.querySelector('.en-maq'); if (top.dataset.said === message) return; top.dataset.said = message;
-    top.innerHTML = `<div class="h-vacio" role="status"><b>${esc(message)}</b><button type="button" class="h-btn" data-do="again">${esc(tr('Reintentar', 'Try again'))}</button></div>`;
+    top.innerHTML = `<div class="hub-empty" role="status"><b>${esc(message)}</b><button type="button" class="small" data-do="again">${esc(tr('Reintentar', 'Try again'))}</button></div>`;
   }
 
   // ------------------------------------------------------------------ a new order
@@ -159,16 +159,16 @@
     const was = memory.get(), used = [...new Set([...(was.repos || []), ...(data?.orders || []).flatMap(o => o.repos)])].filter(r => data.repos.includes(r));
     const names = [...used, ...data.repos.filter(r => !used.includes(r))], chosen = new Set((was.repos || []).filter(r => data.repos.includes(r)).slice(0, 1));
     const ends = data.prometheus?.returns?.at, sparks = (data.prometheus?.sparks || []).filter(s => !s.reserved);
-    const veil = el('div', 'h-velo'), form = el('form', 'en-hoja h-suelto');
+    const veil = el('div', 'pg-veil'), form = el('form', 'en-hoja');
     form.setAttribute('role', 'dialog'); form.setAttribute('aria-modal', 'true'); form.setAttribute('aria-label', tr('Mandar agentes', 'Send agents')); form.noValidate = true;
-    form.innerHTML = `<header><b>${esc(tr('Mandar agentes', 'Send agents'))}</b><button type="button" class="h-btn h-btn-0 h-btn-i" data-x aria-label="${esc(tr('Cerrar', 'Close'))}"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></header>
-      <div class="en-campos"><label class="en-que"><span>${esc(tr('Qué quieres', 'What you want'))}</span><textarea class="h-campo" name="goal" rows="7" placeholder="${esc(tr('Pule la ficha de cada obra\n- La portada, más grande\n- Las notas, con teclado', 'Polish the page of each work\n- A bigger cover\n- Notes with the keyboard'))}"></textarea><small>${esc(tr('Cada línea con guion es el encargo de un agente.', 'Each line with a dash is one agent’s part.'))}</small></label>
-      <div class="en-repos"><span>${esc(tr('Dónde', 'Where'))}</span><input class="h-campo" type="search" name="find" autocomplete="off" aria-label="${esc(tr('Buscar repositorio', 'Find a repository'))}" placeholder="${esc(tr('Buscar repositorio', 'Find a repository'))}"><div class="en-elige" role="group" aria-label="${esc(tr('Dónde', 'Where'))}"></div></div>
-      <details class="en-otros"><summary>${esc(tr('Más detalles', 'More details'))}<span data-dicho></span></summary><div class="en-tres"><label><span>${esc(tr('Agente', 'Agent'))}</span><select class="h-sel" name="provider"></select></label><label><span>${esc(tr('Modelo', 'Model'))}</span><select class="h-sel" name="model"></select></label><label><span>${esc(tr('Esfuerzo', 'Effort'))}</span><select class="h-sel" name="effort"></select></label></div>
-      <div class="en-tres"><label data-n><span>${esc(tr('Cuántos', 'How many'))}</span><input class="h-campo" name="agents" type="number" min="1" max="24" value="1"></label><label><span>${esc(tr('Hasta', 'Until'))}</span><input class="h-campo" name="until" type="time" value="${ends ? new Date(ends * 1000 - 9e5).toTimeString().slice(0, 5) : ''}"></label><label><span>${esc(tr('Máquina', 'Machine'))}</span><select class="h-sel" name="node"><option value="">${esc(tr('La más libre', 'The freest'))}</option>${sparks.map(s => `<option value="${esc(s.id)}">${esc(s.name)}</option>`).join('')}</select></label></div>
-      <label class="en-que"><span>${esc(tr('Prueba que debe pasar para conservarlo', 'Test that must pass to keep it'))}</span><input class="h-campo en-mono" name="tests" spellcheck="false" autocomplete="off" placeholder="uv run pytest -q tests/test_notes.py"></label><p class="en-dato" data-faltan></p></details>
+    form.innerHTML = `<header><b>${esc(tr('Mandar agentes', 'Send agents'))}</b><button type="button" class="ghost small" data-x aria-label="${esc(tr('Cerrar', 'Close'))}"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></header>
+      <div class="en-campos"><label class="en-que"><span>${esc(tr('Qué quieres', 'What you want'))}</span><textarea class="" name="goal" rows="7" placeholder="${esc(tr('Pule la ficha de cada obra\n- La portada, más grande\n- Las notas, con teclado', 'Polish the page of each work\n- A bigger cover\n- Notes with the keyboard'))}"></textarea><small>${esc(tr('Cada línea con guion es el encargo de un agente.', 'Each line with a dash is one agent’s part.'))}</small></label>
+      <div class="en-repos"><span>${esc(tr('Dónde', 'Where'))}</span><input class="" type="search" name="find" autocomplete="off" aria-label="${esc(tr('Buscar repositorio', 'Find a repository'))}" placeholder="${esc(tr('Buscar repositorio', 'Find a repository'))}"><div class="en-elige" role="group" aria-label="${esc(tr('Dónde', 'Where'))}"></div></div>
+      <details class="en-otros"><summary>${esc(tr('Más detalles', 'More details'))}<span data-dicho></span></summary><div class="en-tres"><label><span>${esc(tr('Agente', 'Agent'))}</span><select class="" name="provider"></select></label><label><span>${esc(tr('Modelo', 'Model'))}</span><select class="" name="model"></select></label><label><span>${esc(tr('Esfuerzo', 'Effort'))}</span><select class="" name="effort"></select></label></div>
+      <div class="en-tres"><label data-n><span>${esc(tr('Cuántos', 'How many'))}</span><input class="" name="agents" type="number" min="1" max="24" value="1"></label><label><span>${esc(tr('Hasta', 'Until'))}</span><input class="" name="until" type="time" value="${ends ? new Date(ends * 1000 - 9e5).toTimeString().slice(0, 5) : ''}"></label><label><span>${esc(tr('Máquina', 'Machine'))}</span><select class="" name="node"><option value="">${esc(tr('La más libre', 'The freest'))}</option>${sparks.map(s => `<option value="${esc(s.id)}">${esc(s.name)}</option>`).join('')}</select></label></div>
+      <label class="en-que"><span>${esc(tr('Prueba que debe pasar para conservarlo', 'Test that must pass to keep it'))}</span><input class="en-mono" name="tests" spellcheck="false" autocomplete="off" placeholder="uv run pytest -q tests/test_notes.py"></label><p class="en-dato" data-faltan></p></details>
       <p class="en-donde" aria-live="polite" hidden></p><p class="en-error" role="alert" hidden></p></div>
-      <footer><span class="en-resumen" aria-live="polite"></span><button type="button" class="h-btn" data-x>${esc(tr('Cancelar', 'Cancel'))}</button><button class="h-btn h-btn-1">${esc(tr('Mandar', 'Send'))}</button></footer>`;
+      <footer><span class="en-resumen" aria-live="polite"></span><button type="button" class="small" data-x>${esc(tr('Cancelar', 'Cancel'))}</button><button class="primary small">${esc(tr('Mandar', 'Send'))}</button></footer>`;
     veil.onclick = shut; form.querySelectorAll('[data-x]').forEach(b => { b.onclick = shut; });
     form.onkeydown = e => {
       if (e.key === 'Escape') { e.stopPropagation(); shut(); }
@@ -176,8 +176,8 @@
       if (e.key === 'Tab') { const all = [...form.querySelectorAll('button,input,select,textarea')].filter(n => !n.disabled && n.offsetParent), last = all.length - 1, i = all.indexOf(document.activeElement); if (e.shiftKey && i === 0) { e.preventDefault(); all[last].focus(); } else if (!e.shiftKey && i === last) { e.preventDefault(); all[0].focus(); } }
     };
     layer.replaceChildren(veil, form);
-    const f = form.elements, pick = form.querySelector('.en-elige'), send = form.querySelector('footer .h-btn-1'), wrong = form.querySelector('p.en-error');
-    const few = () => { const q = f.find.value.trim().toLowerCase(), shown = q ? names.filter(n => n.includes(q)) : [...new Set([...chosen, ...names])].slice(0, 9); pick.innerHTML = shown.slice(0, 18).map(n => `<button type="button" class="h-btn h-btn-s" data-r="${esc(n)}" aria-pressed="${chosen.has(n)}">${esc(n)}</button>`).join('') || `<small>${esc(tr('Ninguno', 'None'))}</small>`; };
+    const f = form.elements, pick = form.querySelector('.en-elige'), send = form.querySelector('footer button'), wrong = form.querySelector('p.en-error');
+    const few = () => { const q = f.find.value.trim().toLowerCase(), shown = q ? names.filter(n => n.includes(q)) : [...new Set([...chosen, ...names])].slice(0, 9); pick.innerHTML = shown.slice(0, 18).map(n => `<button type="button" class="small" data-r="${esc(n)}" aria-pressed="${chosen.has(n)}">${esc(n)}</button>`).join('') || `<small>${esc(tr('Ninguno', 'None'))}</small>`; };
     const sum = () => {
       const p = parts(f.goal.value), n = p.length || Math.max(1, Math.min(24, Number(f.agents.value) || 1)); f.agents.disabled = p.length > 0; if (p.length) f.agents.value = p.length;
       form.querySelector('.en-resumen').textContent = chosen.size ? `${p.length || n === 1 ? count(n, 'agente', 'agentes', 'agent', 'agents') : tr(`${n} agentes haciendo lo mismo`, `${n} agents doing the same`)}, ${[...chosen].join(', ')}` : '';
@@ -251,14 +251,14 @@
   function confirm(b) {
     const o = data.orders.find(x => x.id === b.dataset.id), rows = o.workers.filter(w => !b.dataset.w || w.key === b.dataset.w), n = rows.reduce((s, w) => s + (typeof w.commits === 'number' ? w.commits : (w.commits || []).length), 0);
     if (!n) { decide(b); return; }
-    back = b; const veil = el('div', 'h-velo'), box = el('form', 'h-dialogo h-suelto'); box.setAttribute('role', 'dialog'); box.setAttribute('aria-modal', 'true');
-    box.innerHTML = `<h2>${esc(tr('¿Descartar?', 'Discard?'))}</h2>${esc(tr(`Se borra ${count(rows.length, 'su copia', 'copias', '', '')} con ${count(n, 'commit', 'commits', '', '')}. No se puede deshacer.`, `${count(rows.length, '', '', 'copy', 'copies')} with ${count(n, '', '', 'commit', 'commits')} will be deleted. It cannot be undone.`))}<div class="h-pie"><button type="button" class="h-btn">${esc(tr('Cancelar', 'Cancel'))}</button><button class="h-btn h-btn-x h-lleno">${esc(tr('Descartar', 'Discard'))}</button></div>`;
-    veil.onclick = shut; box.querySelector('.h-btn').onclick = shut; box.onkeydown = e => { if (e.key === 'Escape') { e.stopPropagation(); shut(); } };
+    back = b; const veil = el('div', 'pg-veil'), box = el('form', 'pg-sheet'); box.setAttribute('role', 'dialog'); box.setAttribute('aria-modal', 'true');
+    box.innerHTML = `<h2>${esc(tr('¿Descartar?', 'Discard?'))}</h2>${esc(tr(`Se borra ${count(rows.length, 'su copia', 'copias', '', '')} con ${count(n, 'commit', 'commits', '', '')}. No se puede deshacer.`, `${count(rows.length, '', '', 'copy', 'copies')} with ${count(n, '', '', 'commit', 'commits')} will be deleted. It cannot be undone.`))}<div class="pg-actions"><button type="button" class="small">${esc(tr('Cancelar', 'Cancel'))}</button><button class="danger small">${esc(tr('Descartar', 'Discard'))}</button></div>`;
+    veil.onclick = shut; box.querySelector('button').onclick = shut; box.onkeydown = e => { if (e.key === 'Escape') { e.stopPropagation(); shut(); } };
     box.onsubmit = e => { e.preventDefault(); shut(); decide(b); };
-    layer.replaceChildren(veil, box); box.querySelector('.h-btn').focus();
+    layer.replaceChildren(veil, box); box.querySelector('button').focus();
   }
   function build() {
-    root.innerHTML = `<div class="en-maq"></div><section class="en"><div class="en-sec"><h2>${esc(tr('Encargos', 'Orders'))}</h2><button type="button" class="h-btn h-btn-0" data-do="brief" title="${esc(tr('Las instrucciones del taller, al día, para un chat que no tenga las herramientas del Hub', 'The workshop’s instructions, up to date, for a chat without the Hub’s tools'))}">${esc(tr('Copiar instrucciones', 'Copy instructions'))}</button><button type="button" class="h-btn" data-do="new">${esc(tr('Mandar agentes', 'Send agents'))}</button></div><ul class="en-lista"></ul></section><div class="en-tra"></div><div class="en-capa"></div>`;
+    root.innerHTML = `<div class="en-maq"></div><section class="en"><div class="en-sec"><h2>${esc(tr('Encargos', 'Orders'))}</h2><button type="button" class="ghost small" data-do="brief" title="${esc(tr('Las instrucciones del taller, al día, para un chat que no tenga las herramientas del Hub', 'The workshop’s instructions, up to date, for a chat without the Hub’s tools'))}">${esc(tr('Copiar instrucciones', 'Copy instructions'))}</button><button type="button" class="small" data-do="new">${esc(tr('Mandar agentes', 'Send agents'))}</button></div><ul class="en-lista"></ul></section><div class="en-tra"></div><div class="en-capa"></div>`;
     list = root.querySelector('.en-lista'); layer = root.querySelector('.en-capa'); drawn.clear(); draw();
   }
   H.register('workshop', {

@@ -26,7 +26,7 @@
 .pg-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr)); gap: 12px; }
 .pg-field { display: grid; gap: 4px; min-width: 0; align-content: start; font-size: var(--hub-fs-1); color: var(--muted); }
 .pg-field.wide { grid-column: 1 / -1; }
-.pg-field > input:not([type="checkbox"]), .pg-field > select, .pg-field > textarea, .pg-dialog-body select, .tab-body .pg-list select { width: 100%; min-width: 0; box-sizing: border-box;
+.pg-field > input:not([type="checkbox"]), .pg-field > select, .pg-field > textarea, .pg-dialog-body select { width: 100%; min-width: 0; box-sizing: border-box;
   background: var(--hoard-sunken); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 7px 9px; font: inherit; font-size: var(--hub-fs-2); }
 .pg-field > textarea { resize: vertical; min-height: 72px; }
 .pg-check { display: flex; gap: 8px; align-items: center; color: var(--text); font-size: var(--hub-fs-2); }
@@ -65,3 +65,4 @@
 .sr-things:empty { display: none; }
 .sr-things h2 { margin: 0 0 8px; font-size: var(--hub-fs-4); }
 .sr-things mark { background: color-mix(in srgb, var(--amber, #fc0) 40%, transparent); color: inherit; border-radius: 2px; }
+.tab-body .hub-empty:has(button) { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }

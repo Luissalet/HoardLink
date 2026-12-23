@@ -65,7 +65,7 @@ def _wrong(error: str, status: int = 400) -> dict[str, Any]:
 
 class ProseFacet(Facet):
     id = "prose"
-    ui_scripts = ("prose.js",)
+    ui_scripts = ("page_tabs.js",)
 
     def __init__(self, hub: Any):
         super().__init__(hub)

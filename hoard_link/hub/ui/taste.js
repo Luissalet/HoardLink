@@ -18,7 +18,7 @@
 
   // -- small things ----------------------------------------------------------------------------------------------------
   const locale = () => (lang() === 'es' ? 'es-ES' : undefined);
-  const button = (label, cls, onclick) => { const b = el('button', 'small' + cls, label); b.type = 'button'; b.onclick = onclick; return b; };
+  const button = (label, cls, onclick) => { const b = el('button', 'small ' + cls, label); b.type = 'button'; b.onclick = onclick; return b; };
   const day = ts => (ts ? new Date(ts * 1000).toLocaleDateString(locale(), {day: 'numeric', month: 'short', ...(Math.abs(Date.now() / 1000 - ts) > 300 * 86400 ? {year: 'numeric'} : {})}) : '');
   const share = v => new Intl.NumberFormat(locale(), {style: 'percent', maximumFractionDigits: 0}).format(v);
   const shown = v => (v === null || v === undefined || v === '' ? tr('vacío', 'empty') : v === true ? tr('sí', 'yes') : v === false ? 'no' : String(v));

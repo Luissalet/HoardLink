@@ -207,8 +207,7 @@ def deny_unless_hub(req: Request) -> Optional[dict[str, Any]]:
 
 
 #: Page scripts written for another look of the Hub. They stay in the package and their routes answer, but the pages do not load them.
-SET_ASIDE = frozenset({"app_host.js", "can.js", "modes.js", "prose.js", "screens.js",
-                       "summaries.js", "words.js", "yearbook_entry.js", "yesterday_apps.js"})
+SET_ASIDE = frozenset({"screens.js", "words.js", "yearbook_entry.js"})
 
 
 class Facet:

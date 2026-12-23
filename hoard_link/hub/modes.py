@@ -188,7 +188,7 @@ def clean_mode(raw: Any, base: Optional[dict[str, Any]] = None) -> tuple[dict[st
 
 class ModesFacet(Facet):
     id = "modes"
-    ui_scripts = ("modes.js",)
+    ui_scripts = ("page_tabs.js",)
 
     def __init__(self, hub: Any, *, clock: Callable[[], float] = time.time):
         super().__init__(hub)
