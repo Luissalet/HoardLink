@@ -58,3 +58,10 @@
 .tab-tools .spacer { flex: 1; }
 .pg-check { align-self: end; min-height: 34px; }
 .pg-dialog-body .pg-actions > input { background: var(--hoard-sunken); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; font: inherit; min-width: 0; }
+.pg-thumb { width: 72px; height: 72px; object-fit: cover; border-radius: 8px; flex: none; }
+.pg-title > input { width: 100%; box-sizing: border-box; background: var(--hoard-sunken); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 6px 9px; font: inherit; font-weight: 600; }
+.pg-drop { margin-bottom: 14px; }
+.sr-things { margin: 0 0 24px; }
+.sr-things:empty { display: none; }
+.sr-things h2 { margin: 0 0 8px; font-size: var(--hub-fs-4); }
+.sr-things mark { background: color-mix(in srgb, var(--amber, #fc0) 40%, transparent); color: inherit; border-radius: 2px; }

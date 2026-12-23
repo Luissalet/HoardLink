@@ -125,7 +125,7 @@
 
   let st = { ...DEFAULTS, apps: [], kinds: [] };
   let linkSource = null, linkBanner = null;
-  let root, input, statusLine, live, controlsBox, chipsBox, termsBox, notesBox, freshBox, destBox, list, othersBox, moreBtn;
+  let root, input, statusLine, live, controlsBox, chipsBox, termsBox, notesBox, freshBox, destBox, thingsBox, list, othersBox, moreBtn;
   let filtersBox;
   const narrow = () => { try { return window.matchMedia("(max-width: 600px)").matches; } catch (_) { return false; } };
   // Only web addresses and family addresses are ever opened; anything else (javascript:, data:, file:...) is refused.
@@ -478,6 +478,7 @@
     notesBox = el("div", "sr-notes"); box.appendChild(notesBox);
     freshBox = el("div", "sr-fresh"); box.appendChild(freshBox);
     destBox = el("div", "sr-dest"); box.appendChild(destBox);
+    thingsBox = el("section", "sr-things"); box.appendChild(thingsBox);
     list = el("div", "sr-list"); list.id = "sr-results"; list.setAttribute("role", "list"); list.setAttribute("aria-label", t("results_label"));
     list.addEventListener("keydown", onListKey);
     const memSection = el("section", "sr-section sr-memory");
@@ -613,6 +614,7 @@
     }
     if (q.length < (force ? 1 : MIN_CHARS)) return;
     const mine = seq, signal = controller.signal;
+    if (!append) window.HubFind?.show(thingsBox, q, { signal });
     const offset = append ? nextOffset : 0;
     busy(true, append);
     let r;
@@ -658,7 +660,7 @@
     memHits = []; total = null; hasMore = false; facets = null;
     secondary.clear(); pendingSources.clear(); sourceSections.clear();
     nextOffset = 0; memoryState = "";
-    for (const b of [chipsBox, termsBox, notesBox, freshBox, destBox, list, othersBox]) b.replaceChildren();
+    for (const b of [chipsBox, termsBox, notesBox, freshBox, destBox, thingsBox, list, othersBox]) b.replaceChildren();
     moreBtn.hidden = true;
     statusLine.textContent = t("hint");
   }
