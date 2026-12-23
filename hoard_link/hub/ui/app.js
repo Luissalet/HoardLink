@@ -105,13 +105,19 @@
     return data;
   }
 
-  function toast(msg, kind = "info", detail = "") {
+  function toast(msg, kind = "info", detail = "", action = null) {
     const el = document.createElement("div");
     el.className = `toast ${kind}`;
     el.textContent = msg;
     if (detail) { const s = document.createElement("small"); s.textContent = detail; el.appendChild(s); }
+    if (action) {
+      const button = document.createElement("button");
+      button.type = "button"; button.className = "ghost small pg-toast-action"; button.textContent = action.label;
+      button.onclick = () => { el.remove(); action.run(); };
+      el.appendChild(button);
+    }
     $("#toasts").appendChild(el);
-    setTimeout(() => el.remove(), kind === "err" ? 9000 : 4500);
+    setTimeout(() => el.remove(), kind === "err" || action ? 9000 : 4500);
   }
 
   // ---- rendering ------------------------------------------------------------
@@ -565,7 +571,7 @@
   window.hubOpenLog = (appId) => openLog(appId);
   window.hubAppFolder = (appId) => api(`/api/apps/${encodeURIComponent(appId)}/folder`, {}).then((r) => { if (!r.ok) toast(r.error, "err"); });
   window.hubFaustus = (action) => runFaustus(action);
-  window.hubToast = (msg, kind, detail) => toast(msg, kind, detail);
+  window.hubToast = (msg, kind, detail, action) => toast(msg, kind, detail, action);
   window.hubBatch = (action) => runBatch(action);
   window.hubSnapshot = () => snapshot;
   window.hubRefresh = () => refresh();

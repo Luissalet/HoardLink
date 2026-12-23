@@ -43,3 +43,6 @@
 .pg-facts { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 12px; margin: 0; font-size: var(--hub-fs-2); }
 .pg-facts dt { color: var(--muted); }
 .pg-facts dd { margin: 0; min-width: 0; }
+.pg-sentence > input { flex: 1 1 320px; min-width: 0; }
+.pg-steps { margin: 0; padding-inline-start: 18px; font-size: var(--hub-fs-1); display: grid; gap: 2px; overflow-wrap: anywhere; }
+.pg-dialog .err:empty, .pg-dialog .hint:empty { display: none; }

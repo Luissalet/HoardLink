@@ -35,7 +35,7 @@
     {id: 'projects', label: ['Proyectos', 'Projects'], description: ['Cada proyecto tiene su propia ágora, sus tareas y sus conversaciones.', 'Each project has its own Agora, tasks and conversations.']},
     {id: 'apps', label: ['Aplicaciones', 'Applications'], description: ['Abre una aplicación o gestiona sus grupos de arranque.', 'Open an app or manage startup groups.']},
     {id: 'communication', label: ['Bandeja', 'Inbox'], defaultView: 'notify', facets: ['notify', 'mailgate', 'chats', 'changes', 'refs', 'search'], description: ['Avisos, correo, chats y enlaces de la familia.', 'Family notifications, mail, chats and links.']},
-    {id: 'automation', label: ['Automatización', 'Automation'], facets: ['jobs', 'rules', 'work', 'flows', 'purchases'], description: ['Trabajos, reglas, tareas programadas y compras.', 'Work, rules, scheduled jobs and purchases.']},
+    {id: 'automation', label: ['Automatización', 'Automation'], facets: ['jobs', 'rules', 'shortcuts', 'work', 'flows', 'taste', 'purchases'], description: ['Trabajos, reglas, tareas programadas y compras.', 'Work, rules, scheduled jobs and purchases.']},
     {id: 'system', label: ['Sistema', 'System'], defaultView: 'resources', facets: ['resources', 'services', 'knowledge_status', 'capabilities', 'skills', 'agent_sessions', 'repos', 'compiled_ui', 'integration', 'events', 'trace_graph', 'backups', 'audit', 'web'], description: ['Recursos, servidores y mantenimiento del entorno compartido.', 'Resources, servers and shared environment maintenance.']},
   ];
   const descriptions = {
@@ -54,6 +54,10 @@
     skills: ['Elige qué procedimientos de la biblioteca de skills lleva cada aplicación para sus agentes.', 'Choose which procedures of the skill library each application carries for its agents.'],
     agent_sessions: ['Consulta las escrituras de los agentes y sus motivos.', 'Review agent writes and their reasons.'],
     web: ['Leer páginas y buscar en la web con los servicios configurados.', 'Read pages and search the web using configured services.'],
+    faults: ['Lo que va mal en las aplicaciones, una línea por causa.', 'What is wrong in the apps, one line per cause.'],
+    model: ['Quién usa el modelo de lenguaje, quién espera y en qué se va.', 'Who uses the language model, who waits and where it goes.'],
+    taste: ['Lo que conservas y descartas de lo que proponen los asistentes.', 'What you keep and discard of what the assistants propose.'],
+    shortcuts: ['Lo que se hace solo: cuando pasa algo, a una hora o con un botón.', 'What runs on its own: when something happens, at a time or with a button.'],
     resources: ['GPU, reservas y carriles de navegador.', 'GPUs, leases and browser lanes.'],
     events: ['Actividad que publican las aplicaciones.', 'Activity published by applications.'],
     trace_graph: ['Conexiones observadas en el bus, con tiempos y errores por recorrido.', 'Connections observed on the bus, with timings and errors for each route.'],

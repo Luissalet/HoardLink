@@ -21,7 +21,7 @@
     if (n) return tr(`Hoy ${number(n)} respuesta${n > 1 ? 's' : ''} en ${span(t.seconds)}`, `${number(n)} answer${n > 1 ? 's' : ''} today in ${span(t.seconds)}`) + (rest ? `, ${rest}` : '');
     return rest ? tr(`Hoy ninguna respuesta: ${rest}`, `No answers today: ${rest}`) : '';
   }
-  const app = row => { const n = el('span', 'mq-app'), mark = el('i', 'h-canal'); mark.style.setProperty('--hoard-tono', `var(--hoard-tono-${row.app}, var(--hoard-tinta-3))`); n.append(mark, document.createTextNode(row.app_name || row.app)); return n; };
+  const app = row => { const n = el('span', 'mq-app'), mark = el('img', 'pg-icon'); mark.alt = ''; mark.src = window.hubAppIcon ? window.hubAppIcon(row.app) : '/ui/fallback-icon.svg'; mark.onerror = () => { mark.onerror = null; mark.src = '/ui/fallback-icon.svg'; }; n.append(mark, document.createTextNode(row.app_name || row.app)); return n; };
   const what = (row, more = '') => { const n = el('span', 'mq-que'); n.append(el('b', '', L(row.label || {es: row.task, en: row.task}))); if (more) n.append(el('small', '', more)); n.title = [L(row.label || {}), more].filter(Boolean).join('. '); return n; };
   const state = row => row.state === 'running' ? (row.phase === 'reading' ? tr('Leyendo', 'Reading') : tr('En marcha', 'Running')) + (row.eta_s ? `, ${span(row.eta_s)}` : '') : L({es: row.es, en: row.en});
   const HELD = {slow: ['va despacio', 'goes slowly'], night: ['espera a la noche', 'waits for the night'], off: ['parado', 'stopped']};
@@ -32,7 +32,7 @@
     const rows = [...(queue.running || []).map(r => ({...r, state: 'running'})), ...(queue.waiting || []).map(r => ({...r, state: 'waiting'})), ...(queue.paused || []).map(r => ({...r, state: 'paused'}))];
     for (const row of rows) {
       const li = el('li', 'mq-fila'); li.dataset.ticket = row.ticket;
-      const stop = el('button', 'h-btn h-btn-0 h-btn-s mq-acto', tr('Cancelar', 'Cancel')); stop.type = 'button'; stop.setAttribute('aria-label', `${tr('Cancelar', 'Cancel')}: ${row.app_name}, ${L(row.label)}`);
+      const stop = el('button', 'ghost small mq-acto', tr('Cancelar', 'Cancel')); stop.type = 'button'; stop.setAttribute('aria-label', `${tr('Cancelar', 'Cancel')}: ${row.app_name}, ${L(row.label)}`);
       stop.onclick = async () => { stop.disabled = true; const r = await api('/api/model/cancel', {ticket: row.ticket}).catch(e => ({ok: false, error: String(e)})); if (!r?.ok && r?.status !== 404) toast(r?.error || tr('No se pudo', 'It could not be done'), 'err'); look(); };
       const held = HELD[row.held]; li.append(app(row), what(row, row.title || (row.shared ? tr(`para ${row.shared + 1} a la vez`, `for ${row.shared + 1} at once`) : '')), el('span', 'mq-dato mq-clase', tr(...(NEED[row.class] || NEED.back))), el('span', 'mq-dato', held ? tr(...held).replace(/^./, c => c.toUpperCase()) : state(row)), stop);
       list.append(li);
@@ -41,7 +41,7 @@
     part.append(list); return part;
   }
   function pace(row) {
-    const pick = el('select', 'h-campo mq-ritmo'); pick.setAttribute('aria-label', `${tr('Ritmo', 'Pace')}: ${row.app_name}, ${L(row.label)}`);
+    const pick = el('select', 'mq-ritmo'); pick.setAttribute('aria-label', `${tr('Ritmo', 'Pace')}: ${row.app_name}, ${L(row.label)}`);
     for (const [id, names] of Object.entries(PACE)) { const o = el('option', '', tr(...names)); o.value = id; o.selected = id === (row.pace || 'normal'); pick.append(o); }
     pick.onchange = async () => {
       const r = await api('/api/model/pace', {app: row.app, task: row.task, pace: pick.value}).catch(e => ({ok: false, error: String(e)}));
@@ -51,7 +51,7 @@
   }
   function account() {
     const part = el('section', 'mq-gasto'), head = el('div', 'mq-cabeza'); head.append(el('h3', '', tr('En qué se va', 'Where it goes')));
-    const seg = el('div', 'h-seg'); seg.setAttribute('role', 'group'); seg.setAttribute('aria-label', tr('Desde cuándo', 'Since when'));
+    const seg = el('div', 'hub-seg'); seg.setAttribute('role', 'group'); seg.setAttribute('aria-label', tr('Desde cuándo', 'Since when'));
     for (const [n, es, en] of [[1, 'Hoy', 'Today'], [7, '7 días', '7 days'], [30, '30 días', '30 days']]) { const b = el('button', '', tr(es, en)); b.type = 'button'; b.setAttribute('aria-pressed', String(days === n)); b.onclick = () => { days = n; counted = 0; look(); }; seg.append(b); }
     head.append(seg); part.append(head);
     const rows = spend?.rows || []; if (!rows.length) { part.append(el('div', 'mq-nada', tr('Nadie lo ha usado', 'Nobody has used it'))); return part; }
@@ -71,7 +71,7 @@
   function render() {
     if (!box) return; const held = document.activeElement?.closest?.('.mq select'); if (held) return;
     const top = el('div', 'mq-estado');
-    if (!queue) { top.append(el('span', 'h-carga', tr('Cargando', 'Loading'))); box.replaceChildren(top); return; }
+    if (!queue) { top.append(el('span', 'hint', tr('Cargando', 'Loading'))); box.replaceChildren(top); return; }
     if (!queue.ok) { top.append(el('b', '', L(queue.text || {es: queue.error, en: queue.error}))); box.replaceChildren(top); return; }
     top.append(el('b', '', L(queue.text))); if (queue.model) top.append(el('span', '', queue.model)); const t = queue.today || {};
     if (today(t)) top.append(el('span', '', today(t)));

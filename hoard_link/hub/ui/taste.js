@@ -18,7 +18,7 @@
 
   // -- small things ----------------------------------------------------------------------------------------------------
   const locale = () => (lang() === 'es' ? 'es-ES' : undefined);
-  const button = (label, cls, onclick) => { const b = el('button', 'h-btn ' + cls, label); b.type = 'button'; b.onclick = onclick; return b; };
+  const button = (label, cls, onclick) => { const b = el('button', 'small' + cls, label); b.type = 'button'; b.onclick = onclick; return b; };
   const day = ts => (ts ? new Date(ts * 1000).toLocaleDateString(locale(), {day: 'numeric', month: 'short', ...(Math.abs(Date.now() / 1000 - ts) > 300 * 86400 ? {year: 'numeric'} : {})}) : '');
   const share = v => new Intl.NumberFormat(locale(), {style: 'percent', maximumFractionDigits: 0}).format(v);
   const shown = v => (v === null || v === undefined || v === '' ? tr('vacío', 'empty') : v === true ? tr('sí', 'yes') : v === false ? 'no' : String(v));
@@ -79,15 +79,15 @@
 
   // -- the table ----------------------------------------------------------------------------------------------------------
   function table(rows) {
-    const t = el('table', 'h-tabla ta-table'), head = el('tr');
-    for (const [text, cls] of [[tr('Al cambiar tus cosas', 'When changing your things'), ''], [tr('Dónde', 'Where'), 'ta-wide'], [tr('Casos', 'Cases'), ''], [tr('Última vez', 'Last time'), 'ta-wide h-num'], [tr('Caduca', 'Expires'), 'ta-wide h-num']]) head.append(el('th', cls, text));
+    const t = el('table', 'hub-table ta-table'), head = el('tr');
+    for (const [text, cls] of [[tr('Al cambiar tus cosas', 'When changing your things'), ''], [tr('Dónde', 'Where'), 'ta-wide'], [tr('Casos', 'Cases'), ''], [tr('Última vez', 'Last time'), 'ta-wide num'], [tr('Caduca', 'Expires'), 'ta-wide num']]) head.append(el('th', cls, text));
     const thead = el('thead'), body = el('tbody'); thead.append(head);
     for (const p of rows) {
       const row = el('tr'); row.tabIndex = p.id === chosen || (!rows.some(r => r.id === chosen) && p === rows[0]) ? 0 : -1;
       row.dataset.id = p.id; row.setAttribute('aria-selected', String(p.id === chosen));
       const say = el('td', 'ta-say', L(p.say)); say.title = L(p.say);
-      row.append(say, el('td', 'ta-wide ta-soft', L(p.place)), el('td', 'ta-soft', counted(p)), el('td', 'ta-wide ta-soft h-num', day(p.last_at)),
-        el('td', 'ta-wide ta-soft h-num', p.expires_at ? day(p.expires_at) : tr('no caduca', 'never')));
+      row.append(say, el('td', 'ta-wide ta-soft', L(p.place)), el('td', 'ta-soft', counted(p)), el('td', 'ta-wide ta-soft num', day(p.last_at)),
+        el('td', 'ta-wide ta-soft num', p.expires_at ? day(p.expires_at) : tr('no caduca', 'never')));
       row.onclick = () => choose(p.id);
       row.onkeydown = event => {
         const at = rows.indexOf(p) + ({ArrowDown: 1, ArrowUp: -1}[event.key] || 0);
@@ -104,9 +104,9 @@
   // -- one, with its cases --------------------------------------------------------------------------------------------------
   function panel(p) {
     const side = el('aside', 'ta-detail'); side.setAttribute('aria-label', L(p.say));
-    const form = el('form', 'ta-correct'), input = el('textarea', 'h-campo'); input.rows = 2; input.maxLength = 300; input.value = L(p.say);
+    const form = el('form', 'ta-correct'), input = el('textarea', ''); input.rows = 2; input.maxLength = 300; input.value = L(p.say);
     input.setAttribute('aria-label', tr('Cómo se dice', 'How it is said'));
-    const keep = button(tr('Guardar', 'Save'), 'h-btn-s', null); keep.type = 'submit'; keep.disabled = true;
+    const keep = button(tr('Guardar', 'Save'), 'small', null); keep.type = 'submit'; keep.disabled = true;
     input.oninput = () => { keep.disabled = !input.value.trim() || input.value.trim() === L(p.say); };
     form.onsubmit = event => { event.preventDefault(); if (!keep.disabled) save(p.id, {text: input.value}, tr('Guardada', 'Saved'), {text: p.text}); };
     const line = el('div', 'ta-row'); line.append(el('span', 'ta-soft', L(p.place)), keep);
@@ -121,22 +121,22 @@
       + (e.before_changes ? tr(`; antes, en ${e.before_with_it} de ${e.before_changes}`, `; before, in ${e.before_with_it} of ${e.before_changes}`) : '')));
     if (facts.childNodes.length) side.append(facts);
     const acts = el('div', 'ta-row');
-    if (p.state === 'maybe') acts.append(button(tr('Sí, es así', 'Yes, that is so'), 'h-btn-1', () => save(p.id, {state: 'active'}, tr('Apuntada', 'Noted'), {state: 'deleted'})), button('No', '', () => save(p.id, {state: 'deleted'}, tr('Borrada', 'Deleted'), {state: 'active'})));
+    if (p.state === 'maybe') acts.append(button(tr('Sí, es así', 'Yes, that is so'), 'primary small', () => save(p.id, {state: 'active'}, tr('Apuntada', 'Noted'), {state: 'deleted'})), button('No', '', () => save(p.id, {state: 'deleted'}, tr('Borrada', 'Deleted'), {state: 'active'})));
     else if (p.state === 'active') {
       if (p.origin !== 'written') {
-        const last = el('label', 'ta-switch'), on = el('input', 'h-int'); on.type = 'checkbox'; on.checked = p.pinned; on.onchange = () => save(p.id, {pinned: on.checked});
+        const last = el('label', 'ta-switch'), on = el('input', ''); on.type = 'checkbox'; on.checked = p.pinned; on.onchange = () => save(p.id, {pinned: on.checked});
         last.append(on, tr('Que no caduque', 'Do not let it expire')); acts.append(last);
       }
       acts.append(button(tr('Pausar', 'Pause'), '', () => save(p.id, {state: 'paused'}, tr('En pausa', 'Paused'), {state: 'active'})));
     } else acts.append(button(p.state === 'paused' ? tr('Reanudar', 'Resume') : tr('Recuperar', 'Bring back'), '', () => save(p.id, {state: 'active', ...(p.state === 'expired' ? {pinned: true} : {})}, tr('Se vuelve a tener en cuenta', 'In use again'), {state: p.state === 'expired' ? 'paused' : p.state})));
-    if (!['deleted', 'maybe'].includes(p.state)) acts.append(button(tr('Borrar', 'Delete'), 'h-btn-0 h-btn-x', () => save(p.id, {state: 'deleted'}, tr('Borrada', 'Deleted'), {state: p.state === 'paused' ? 'paused' : 'active'})));
+    if (!['deleted', 'maybe'].includes(p.state)) acts.append(button(tr('Borrar', 'Delete'), 'ghost danger small', () => save(p.id, {state: 'deleted'}, tr('Borrada', 'Deleted'), {state: p.state === 'paused' ? 'paused' : 'active'})));
     side.append(acts);
     if (detail?.id === p.id && detail.cases?.length) {
       const list = el('ol', 'ta-cases');
       for (const c of detail.cases) {
         const item = el('li'), top = el('div', 'ta-row');
         const verdict = {kept: tr('conservado', 'kept'), discarded: tr('descartado', 'discarded'), undone: tr('deshecho', 'taken back'), corrected: tr('corregido', 'corrected')}[c.verdict];
-        top.append(el('span', 'h-ins' + (c.accepted ? ' h-ins-ok' : ''), verdict));
+        top.append(el('span', 'chip' + (c.accepted ? ' on' : ''), verdict));
         const title = c.title || c.label || c.uri;
         if (c.open) { const go = el('a', 'ta-open', title); go.href = '#'; go.onclick = event => { event.preventDefault(); window.HubOpenUri?.open(c.open, undefined, {title}); }; top.append(go); }
         else top.append(el('span', 'ta-open', title));
@@ -152,9 +152,9 @@
   }
   function writer() {
     const side = el('aside', 'ta-detail'), form = el('form', 'ta-correct');
-    const input = el('textarea', 'h-campo'); input.rows = 2; input.maxLength = 300; input.required = true; input.placeholder = tr('Una idea por diapositiva', 'One idea per slide');
+    const input = el('textarea', ''); input.rows = 2; input.maxLength = 300; input.required = true; input.placeholder = tr('Una idea por diapositiva', 'One idea per slide');
     input.setAttribute('aria-label', tr('Qué prefieres', 'What you prefer'));
-    const where = el('select', 'h-sel'); where.setAttribute('aria-label', tr('Dónde', 'Where'));
+    const where = el('select', ''); where.setAttribute('aria-label', tr('Dónde', 'Where'));
     const every = el('option', '', tr('En todas las apps', 'In every app')); every.value = ''; where.append(every);
     const apps = new Map();
     for (const p of data.places) { if (!apps.has(p.app)) apps.set(p.app, []); apps.get(p.app).push(p); }
@@ -162,8 +162,8 @@
       const whole = el('option', '', kinds[0].app_name); whole.value = app; where.append(whole);
       for (const k of kinds) if (k.kind) { const o = el('option', '', `${k.app_name}, ${L(k.kind_name)}`); o.value = `${app}/${k.kind}`; where.append(o); }
     }
-    const row = el('div', 'ta-row'), add = button(tr('Apuntar', 'Write down'), 'h-btn-1', null); add.type = 'submit';
-    row.append(add, button(tr('Cancelar', 'Cancel'), 'h-btn-0', () => { writing = false; render(); }));
+    const row = el('div', 'ta-row'), add = button(tr('Apuntar', 'Write down'), 'primary small', null); add.type = 'submit';
+    row.append(add, button(tr('Cancelar', 'Cancel'), 'ghost small', () => { writing = false; render(); }));
     form.append(input, where, row);
     form.onsubmit = async event => {
       event.preventDefault();
@@ -191,7 +191,7 @@
     const area = el('div', 'ta-settings');
     for (const [key, es, en] of [['learn', 'Aprender de lo que decido', 'Learn from what I decide'], ['tell', 'Decírselo a los agentes antes de que propongan', 'Tell agents before they propose'],
       ['compare', 'Dejar una propuesta de cada cinco sin decírselo, para comparar', 'Leave one proposal in five without telling, to compare']]) {
-      const label = el('label', 'ta-switch'), on = el('input', 'h-int'); on.type = 'checkbox'; on.checked = data.settings[key];
+      const label = el('label', 'ta-switch'), on = el('input', ''); on.type = 'checkbox'; on.checked = data.settings[key];
       on.onchange = async () => { const res = await api('/api/taste/settings', {[key]: on.checked}).catch(() => null); if (res?.ok) data.settings = res.settings; else on.checked = !on.checked; };
       label.append(on, tr(es, en)); area.append(label);
     }
@@ -205,12 +205,12 @@
     const focused = document.activeElement?.closest?.('tr')?.dataset.id;
     box.classList.add('ta');
     if (!data) { box.replaceChildren(el('p', 'ta-soft', failed ? tr('El Hub no contesta.', 'The Hub does not answer.') : tr('Cargando…', 'Loading…'))); return; }
-    const tools = el('div', 'ta-tools'), seg = el('div', 'h-seg'); seg.setAttribute('role', 'group'); seg.setAttribute('aria-label', tr('Estado', 'State'));
+    const tools = el('div', 'ta-tools'), seg = el('div', 'hub-seg'); seg.setAttribute('role', 'group'); seg.setAttribute('aria-label', tr('Estado', 'State'));
     const there = STATES.filter(([id]) => id === 'active' || of(id).length);
     if (!there.some(([id]) => id === view)) view = 'active';
     for (const [id, es, en] of there) { const b = el('button', '', `${tr(es, en)} ${of(id).length}`); b.type = 'button'; b.setAttribute('aria-pressed', String(id === view)); b.onclick = () => { view = id; chosen = ''; writing = false; render(); }; seg.append(b); }
-    const gear = button(tr('Ajustes', 'Settings'), 'h-btn-0', () => { options = !options; render(); }); gear.setAttribute('aria-expanded', String(options));
-    tools.append(seg, el('span', 'h-crece'), gear, button(tr('Escribir una', 'Write one'), '', () => { writing = true; chosen = ''; render(); }));
+    const gear = button(tr('Ajustes', 'Settings'), 'ghost small', () => { options = !options; render(); }); gear.setAttribute('aria-expanded', String(options));
+    tools.append(seg, el('span', 'spacer'), gear, button(tr('Escribir una', 'Write one'), '', () => { writing = true; chosen = ''; render(); }));
     const parts = [tools];
     if (options) parts.push(settings());
     const line = measured(); if (line.childNodes.length) parts.push(line);
@@ -219,7 +219,7 @@
       if (!writing && !rows.some(p => p.id === chosen) && matchMedia('(min-width: 900px)').matches) { chosen = rows[0].id; detail = null; queueMicrotask(() => choose(chosen)); }
       main.append(table(rows));
     } else {
-      const none = el('div', 'h-vacio'), c = data.cases;
+      const none = el('div', 'hub-empty'), c = data.cases;
       none.append(el('b', '', c.total ? tr(`Nada claro todavía en ${c.total} cambios decididos`, `Nothing clear yet in ${c.total} decided changes`) : tr('Aún no has decidido ningún cambio propuesto', 'You have not decided any proposed change yet')),
         button(tr('Escribir una', 'Write one'), '', () => { writing = true; render(); }));
       main.append(none);
