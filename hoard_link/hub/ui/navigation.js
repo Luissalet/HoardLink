@@ -34,7 +34,7 @@
     {id: 'orders', label: ['Órdenes', 'Orders'], defaultView: 'orders', facets: ['orders'], description: ['Lo que has encargado, su plan y sus piezas; arriba, lo que espera tu decisión.', 'What you ordered, its plan and its pieces; on top, what waits for your decision.']},
     {id: 'projects', label: ['Proyectos', 'Projects'], description: ['Cada proyecto tiene su propia ágora, sus tareas y sus conversaciones.', 'Each project has its own Agora, tasks and conversations.']},
     {id: 'apps', label: ['Aplicaciones', 'Applications'], description: ['Abre una aplicación o gestiona sus grupos de arranque.', 'Open an app or manage startup groups.']},
-    {id: 'communication', label: ['Bandeja', 'Inbox'], defaultView: 'notify', facets: ['notify', 'mailgate', 'chats', 'changes', 'refs', 'search'], description: ['Avisos, correo, chats y enlaces de la familia.', 'Family notifications, mail, chats and links.']},
+    {id: 'communication', label: ['Bandeja', 'Inbox'], defaultView: 'notify', facets: ['notify', 'mailgate', 'chats', 'today', 'capture', 'changes', 'refs', 'search'], description: ['Avisos, correo, chats y enlaces de la familia.', 'Family notifications, mail, chats and links.']},
     {id: 'automation', label: ['Automatización', 'Automation'], facets: ['jobs', 'rules', 'shortcuts', 'work', 'flows', 'taste', 'purchases'], description: ['Trabajos, reglas, tareas programadas y compras.', 'Work, rules, scheduled jobs and purchases.']},
     {id: 'system', label: ['Sistema', 'System'], defaultView: 'resources', facets: ['resources', 'services', 'knowledge_status', 'capabilities', 'skills', 'agent_sessions', 'repos', 'compiled_ui', 'integration', 'events', 'trace_graph', 'backups', 'audit', 'web'], description: ['Recursos, servidores y mantenimiento del entorno compartido.', 'Resources, servers and shared environment maintenance.']},
   ];
@@ -42,6 +42,7 @@
     notify: ['Avisos de tus aplicaciones, con filtros de estado y esfera.', 'Notifications from your apps, filtered by state and sphere.'],
     mailgate: ['Consulta el correo guardado y abre cada mensaje para leerlo.', 'Browse stored mail and open each message to read it.'],
     chats: ['Conversaciones de tus fuentes conectadas, con búsqueda y filtros.', 'Conversations from your connected sources, with search and filters.'],
+    capture: ['Una foto, un enlace, un archivo o una frase: el Hub propone a qué aplicación va.', 'A photo, a link, a file or a sentence: the Hub suggests which app it goes to.'],
     changes: ['Lo que han hecho los asistentes en tus cosas, con su antes y su después.', 'What the assistants did in your things, with its before and after.'],
     refs: ['Encuentra las relaciones entre documentos, compras y otros registros.', 'Find relationships between documents, purchases and other records.'],
     search: ['Busca destinos del Hub y contenido de las aplicaciones y el correo.', 'Find Hub destinations and content from your apps and mail.'],
@@ -78,7 +79,7 @@
   const labels = value => es() ? value[0] : value[1];
   const facetButtons = () => [...document.querySelectorAll('#family-tabs .tab')];
   function facetLabel(id) {
-    const plain = {jobs:['Programaciones','Schedules'],rules:['Cuando ocurra algo','When something happens'],work:['Historial de ejecuciones','Run history'],resources:['Estado y conexiones','Status and connections'],agent_sessions:['Actividad de agentes','Agent activity'],refs:['Relaciones y enlaces','Relationships and links'],repos:['Código y repositorios','Code and repositories'],audit:['Diagnóstico','Diagnostics']};
+    const plain = {today:['Agenda','Agenda'],jobs:['Programaciones','Schedules'],rules:['Cuando ocurra algo','When something happens'],work:['Historial de ejecuciones','Run history'],resources:['Estado y conexiones','Status and connections'],agent_sessions:['Actividad de agentes','Agent activity'],refs:['Relaciones y enlaces','Relationships and links'],repos:['Código y repositorios','Code and repositories'],audit:['Diagnóstico','Diagnostics']};
     if (plain[id]) return labels(plain[id]);
     return id === 'resources' ? tr('Recursos', 'Resources') : $('#family-tabs .tab[data-tab="' + id + '"] b')?.textContent || id;
   }
@@ -177,7 +178,7 @@
     const nav=node('nav','hub-local-nav'); nav.setAttribute('aria-label',tr('Herramientas de ','Tools in ')+labels(group.label));
     const ids=[...group.facets,...facetButtons().filter(b => !groups.some(g => g.facets?.includes(b.dataset.tab)) && b.dataset.tab!=='agora').map(b=>b.dataset.tab).filter(()=>group.id==='system')];
     for (const id of ids) {
-      if(id!=='resources' && !$('#family-tabs .tab[data-tab="'+id+'"]')) continue;
+      if(!['resources','today'].includes(id) && !$('#family-tabs .tab[data-tab="'+id+'"]')) continue;
       const a=link(facetLabel(id),'#hub/'+id); if(activeView()===id) a.setAttribute('aria-current','page'); nav.append(a);
     } box.append(nav);
   }
@@ -473,7 +474,7 @@
     if (route === 'home') { landing.hidden = false; home(landing); }
     else if (route === 'pending_decisions') { landing.hidden = false; pendingDecisions(landing); }
     else if(route==='help'){landing.hidden=false;help(landing);}
-    else if(route==='today'){}
+    else if(route==='today'){landing.hidden=false;import('/ui/agenda_page.js').then(({mount})=>{if(route==='today')mount(landing);});}
     else if(route==='automation'){landing.hidden=false;automationHome(landing);}
     else if(route==='project'){landing.hidden=false;projectOverview(landing);}
     else if (route === 'projects') {

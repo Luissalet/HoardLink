@@ -18,6 +18,7 @@
 .pg-line b { font-weight: 600; }
 .pg-line b + .hint, .pg-line b + .chip { margin-inline-start: 6px; }
 .pg-diff { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 22em; overflow-y: auto; }
+.pg-diff.is-whole { max-height: none; }
 .pg-diff del { color: var(--muted); text-decoration-color: var(--red); background: color-mix(in srgb, var(--red) 12%, transparent); border-radius: 3px; }
 .pg-diff ins { text-decoration: none; background: color-mix(in srgb, var(--green) 20%, transparent); border-radius: 3px; }
 .pg-diff img { max-width: min(100%, 260px); max-height: 200px; border-radius: 8px; display: inline-block; margin-inline-end: 8px; vertical-align: top; }
@@ -46,3 +47,14 @@
 .pg-sentence > input { flex: 1 1 320px; min-width: 0; }
 .pg-steps { margin: 0; padding-inline-start: 18px; font-size: var(--hub-fs-1); display: grid; gap: 2px; overflow-wrap: anywhere; }
 .pg-dialog .err:empty, .pg-dialog .hint:empty { display: none; }
+.pg-month { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); border: 1px solid var(--hub-card-line); border-radius: var(--hub-card-radius); overflow: hidden; background: var(--hub-card-bg); }
+.pg-weekday { padding: 6px 10px; font-size: var(--hub-fs-1); color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+.pg-day { display: grid; align-content: start; justify-items: start; gap: 2px; min-height: 104px; min-width: 0; padding: 4px; border-top: 1px solid var(--line); border-inline-start: 1px solid var(--line); }
+.pg-day:nth-child(7n+1) { border-inline-start: 0; }
+.pg-day button { max-width: 100%; min-height: 24px; padding: 2px 6px; border-color: transparent; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: start; }
+.pg-day button + button { background: var(--card-2); }
+.pg-day.is-today > button:first-child { background: var(--hoard-accent-soft); color: var(--accent); font-weight: 650; }
+.pg-day.is-other > button:first-child { color: var(--hoard-text-dim); }
+.tab-tools .spacer { flex: 1; }
+.pg-check { align-self: end; min-height: 34px; }
+.pg-dialog-body .pg-actions > input { background: var(--hoard-sunken); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; font: inherit; min-width: 0; }

@@ -83,29 +83,33 @@ const FIELDS = {title: ['Título', 'Title'], name: ['Nombre', 'Name'], text: ['T
   category: ['Categoría', 'Category'], account: ['Cuenta', 'Account'], counterparty: ['Con quién', 'With whom'], merchant: ['Comercio', 'Merchant'], priority: ['Prioridad', 'Priority'],
   folder: ['Carpeta', 'Folder'], done: ['Hecho', 'Done'], archived: ['Archivado', 'Archived'], color: ['Color', 'Colour'], style: ['Estilo', 'Style'], url: ['Dirección', 'Address'],
   email: ['Correo', 'Email'], phone: ['Teléfono', 'Phone'], file: ['Archivo', 'File'], documents: ['Documentos', 'Documents'], currency: ['Moneda', 'Currency'], person: ['Persona', 'Person'],
-  status: ['Estado', 'Status'], state: ['Estado', 'Status'], order: ['Orden', 'Order'], language: ['Idioma', 'Language']};
+  nickname: ['Apodo', 'Nickname'], circles: ['Círculos', 'Circles'], how_met: ['De qué os conocéis', 'How you met'], contact_every_days: ['Hablar cada (días)', 'Talk every (days)'], warranty: ['Garantía', 'Warranty'], brand: ['Marca', 'Brand'], model: ['Modelo', 'Model'], kind: ['Tipo', 'Kind'], type: ['Tipo', 'Kind'], birthday: ['Cumpleaños', 'Birthday'], quantity: ['Cantidad', 'Quantity'], room: ['Habitación', 'Room'], items: ['Cosas', 'Items'], steps: ['Pasos', 'Steps'], facts: ['Datos', 'Facts'], aliases: ['Otros nombres', 'Other names'], reminders: ['Recordatorios', 'Reminders'], company: ['Empresa', 'Company'], relation: ['Relación', 'Relation'], price: ['Precio', 'Price'], status: ['Estado', 'Status'], state: ['Estado', 'Status'], order: ['Orden', 'Order'], language: ['Idioma', 'Language']};
 /** The name of a place of a thing. An app may leave the bare name of its field. */
 export const placeName = name => FIELDS[String(name).toLowerCase()] ? tr(...FIELDS[String(name).toLowerCase()])
   : /^[A-Za-z][a-z0-9_]*$/.test(name || '') ? String(name)[0].toUpperCase() + String(name).slice(1).replace(/_/g, ' ') : String(name || '');
 
-/** One value as a person reads it: `true` → «Sí», a list by its parts, an object by its filled fields. */
-export function plain(value) {
+const ID = /^(id|.*_id|uuid)$/;
+/** One value as a person reads it: `true` → «Sí», a list by its parts, an object by its filled fields. With `whole`, all it has. */
+export function plain(value, whole = false) {
   if (value === null || value === undefined || value === '') return '';
   if (value === true) return tr('Sí', 'Yes');
   if (value === false) return tr('No', 'No');
-  if (Array.isArray(value)) return value.map(plain).filter(Boolean).join(', ');
+  if (Array.isArray(value)) {
+    const rows = value.map(item => plain(item, whole)).filter(Boolean);
+    return value.some(item => item && typeof item === 'object' && !item.$blob) ? rows.map(row => '– ' + row.replace(/\n/g, ' · ')).join('\n') : rows.join(', ');
+  }
   if (typeof value === 'object') {
     if (value.$blob) return value.name || value.mime || tr('Archivo', 'File');
-    return Object.entries(value).filter(([key, item]) => !/^(id|.*_id|kind|type|layout)$/.test(key) && item !== false && plain(item) !== '')
-      .map(([key, item]) => `${placeName(key)}: ${plain(item)}`).join('\n');
+    return Object.entries(value).filter(([key, item]) => !ID.test(key) && plain(item) !== '' && (whole || item !== false && !/^(kind|type|layout)$/.test(key)))
+      .map(([key, item]) => { const said = plain(item, whole); return `${placeName(key)}:${typeof item === 'object' && said.includes('\n') ? '\n' : ' '}${said}`; }).join('\n');
   }
   return String(value);
 }
 
 /** Before and after: the words that go crossed out, the ones that come marked. `context` is what surrounds a passage. */
-export function difference(before, after, context) {
-  const box = el('div', 'pg-diff');
-  const was = plain(before), now = plain(after);
+export function difference(before, after, context, whole = false) {
+  const box = el('div', whole ? 'pg-diff is-whole' : 'pg-diff');
+  const was = plain(before, whole), now = plain(after, whole);
   const short = was.length + now.length < 60 && !/\s/.test(was.trim() + now.trim());
   const pieces = was && now && !short ? words(was, now) : [{type: 'del', text: was}, {type: 'ins', text: now}].filter(piece => piece.text);
   if (context?.[0]) box.append(el('span', 'hint', '…' + context[0]));

@@ -13,6 +13,9 @@ const WHY = {
 };
 const agentName = agent => agent ? agent[0].toUpperCase() + agent.slice(1).replace(/[_-]/g, ' ') : '';
 const address = p => `/api/proposals/${encodeURIComponent(p.app)}/${encodeURIComponent(p.id)}`;
+/** What a proposal is about can be opened only while it exists: a thing that would be made does not yet, and one taken out no longer does. */
+const there = full => Boolean(full) && !full.changes.some(change => !change.path && (!change.uri || change.uri === full.uri) &&
+  (change.op === 'insert' && change.status !== 'kept' || change.op === 'delete' && change.status === 'kept'));
 const changesN = n => many(n, 'cambio', 'cambios', 'change', 'changes');
 
 /** How many things wait for an answer apart from the orders of production. */
@@ -98,6 +101,9 @@ export function mountProposals(root, count) {
   async function read(card) {
     const full = await api(address(card.row));
     if (!full.ok) { card.problem = said(full); return paint(card); }
+    // A stored call may be the one that makes the thing: whether it exists is asked to its app.
+    const called = full.changes.some(change => change.op === 'call' && WAITS.has(change.status));
+    card.missing = called && !(await api('/api/things/one?uri=' + encodeURIComponent(full.uri))).ok;
     card.problem = '';
     card.full = full;
     card.row = {...card.row, status: full.status, counts: full.counts, summary: full.summary, updated_at: full.updated_at};
@@ -107,14 +113,17 @@ export function mountProposals(root, count) {
 
   function paint(card) {
     const {row, full} = card, c = row.counts, open = card.open;
-    const signature = JSON.stringify([row, full, open, card.problem, card.editing, card.saying, tr('es', 'en')]);
+    const signature = JSON.stringify([row, full, open, card.problem, card.missing, card.editing, card.saying, tr('es', 'en')]);
     if (card.signature === signature) return;
     card.signature = signature;
     const focus = card.box.contains(document.activeElement) ? document.activeElement.dataset.key : '';
     const title = el('h3');
-    const go = el('a', '', row.title || row.app_name); go.href = '#'; go.dataset.key = 'open';
-    go.onclick = event => { event.preventDefault(); openThing(row.open, row.title); };
-    title.append(go);
+    const exists = !card.missing && there(full);
+    if (exists) {
+      const go = el('a', '', row.title || row.app_name); go.href = '#'; go.dataset.key = 'open';
+      go.onclick = event => { event.preventDefault(); openThing(row.open, row.title); };
+      title.append(go);
+    } else title.textContent = row.title || row.app_name;
     const from = [row.app_name, row.agent ? tr(`propuesto por ${agentName(row.agent)}`, `proposed by ${agentName(row.agent)}`) : '', when(row.ready_at || row.updated_at)].filter(Boolean).join(' · ');
     const total = c.pending ? c.pending === c.total ? changesN(c.total) : tr(`${c.pending} de ${c.total} por decidir`, `${c.pending} of ${c.total} to decide`) : c.stale ? tr('Ya no encaja', 'No longer fits') : tr('Decidido', 'Decided');
     card.box.replaceChildren(...[
@@ -130,7 +139,7 @@ export function mountProposals(root, count) {
         c.kept + c.discarded > 1 ? button(tr('Deshacer la última decisión', 'Undo the last decision'), () => undo(card, {}), 'ghost small') : null,
         open ? null : button(tr(`Ver ${changesN(c.total)}`, `See ${changesN(c.total)}`), async () => { card.open = true; paint(card); await read(card); }),
         el('span', 'spacer'),
-        button(tr(`Abrir en ${row.app_name}`, `Open in ${row.app_name}`), () => openThing(row.open, row.title), 'ghost small')),
+        exists ? button(tr(`Abrir en ${row.app_name}`, `Open in ${row.app_name}`), () => openThing(row.open, row.title), 'ghost small') : null),
     ].filter(Boolean));
     if (focus) card.box.querySelector(`[data-key="${CSS.escape(focus)}"]`)?.focus({preventScroll: true});
   }
@@ -146,10 +155,10 @@ export function mountProposals(root, count) {
       }
       return box;
     }
-    if (change.op === 'call') return node('div', '', difference(null, change.arguments), el('small', 'hint', tr('Se hará al conservarlo', 'It is done when you keep it')));
+    if (change.op === 'call') return node('div', '', difference(null, change.arguments, null, true), el('small', 'hint', tr('Se hará al conservarlo', 'It is done when you keep it')));
     if (String(change.path).endsWith('/@after')) return el('p', 'hint', tr('Cambia de sitio en la lista', 'Moves to another place in the list'));
     const around = change.anchor ? [String(change.anchor.prefix || '').slice(-60), String(change.anchor.suffix || '').slice(0, 60)] : null;
-    return difference(change.op === 'insert' ? null : change.before, change.op === 'delete' ? null : change.after, around);
+    return difference(change.op === 'insert' ? null : change.before, change.op === 'delete' ? null : change.after, around, change.op === 'insert');
   }
 
   function line(card, change) {
