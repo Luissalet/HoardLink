@@ -13,7 +13,7 @@
     n.append(...kids.flat().filter((k) => k !== null && k !== undefined && k !== false && k !== ""));
     return n;
   };
-  const icon = (d) => { const s = document.createElementNS("http://www.w3.org/2000/svg", "svg"); s.setAttribute("viewBox", "0 0 16 16"); s.setAttribute("class", "h-ic"); s.setAttribute("aria-hidden", "true"); const p = document.createElementNS(s.namespaceURI, "path"); p.setAttribute("d", d); s.append(p); return s; };
+  const icon = (d) => { const s = document.createElementNS("http://www.w3.org/2000/svg", "svg"); s.setAttribute("viewBox", "0 0 16 16"); s.setAttribute("class", "pg-svg"); s.setAttribute("aria-hidden", "true"); const p = document.createElementNS(s.namespaceURI, "path"); p.setAttribute("d", d); s.append(p); return s; };
   const ICONS = { back: "M10 3 5 8l5 5", next: "m6 3 5 5-5 5", close: "m4 4 8 8M12 4l-8 8", dots: "M3 8h.01M8 8h.01M13 8h.01", list: "M3 4h10M3 8h10M3 12h7" };
   const api = async (path, body) => {
     try {
@@ -29,9 +29,9 @@
   // -- small things --------------------------------------------------------------------------------------------------------
   const toast = (text, { action, run, bad } = {}) => window.hoardGestures?.toast?.(text, { bad, ms: bad ? 9000 : 5500, actions: action ? [{ title: action, run }] : [] });
   function menu(at, rows) {
-    document.querySelector(".h-menu")?.remove();
-    const box = h("div", { class: "h-menu h-suelto", role: "menu" }), away = (e) => { if (!box.contains(e.target)) shut(); }, shut = () => { box.remove(); removeEventListener("pointerdown", away, true); at.focus(); };
-    for (const r of rows) box.append(r === null ? h("hr") : r instanceof Node ? r : h("button", { class: `h-fila${r.danger ? " h-btn-x" : ""}`, role: "menuitem", onclick: () => { shut(); r.run(); } }, h("span", { class: "h-crece" }, r.title), r.detail ? h("small", {}, r.detail) : null));
+    document.querySelector(".pg-menu")?.remove();
+    const box = h("div", { class: "pg-menu", role: "menu" }), away = (e) => { if (!box.contains(e.target)) shut(); }, shut = () => { box.remove(); removeEventListener("pointerdown", away, true); at.focus(); };
+    for (const r of rows) box.append(r === null ? h("hr") : r instanceof Node ? r : h("button", { class: `small${r.danger ? "danger small" : ""}`, role: "menuitem", onclick: () => { shut(); r.run(); } }, h("span", { class: "spacer" }, r.title), r.detail ? h("small", {}, r.detail) : null));
     document.body.append(box);
     const a = at.getBoundingClientRect(), b = box.getBoundingClientRect();
     box.style.left = `${Math.max(8, Math.min(innerWidth - b.width - 8, a.right - b.width))}px`;
@@ -46,13 +46,13 @@
   }
   function ask(title, text, verb, run) {
     const shut = () => { veil.remove(); box.remove(); before?.focus?.(); }, before = document.activeElement;
-    const veil = h("div", { class: "h-velo", onclick: shut });
-    const box = h("form", { class: "h-dialogo h-suelto", role: "dialog", "aria-modal": "true", "aria-label": title, onsubmit: (e) => { e.preventDefault(); shut(); run(); }, onkeydown: (e) => { if (e.key === "Escape") shut(); e.stopPropagation(); } },
-      h("h2", {}, title), text, h("div", { class: "h-pie" }, h("button", { class: "h-btn", type: "button", onclick: shut }, tr("Cancelar", "Cancel")), h("button", { class: "h-btn h-btn-x h-lleno" }, verb)));
+    const veil = h("div", { class: "pg-veil", onclick: shut });
+    const box = h("form", { class: "pg-sheet", role: "dialog", "aria-modal": "true", "aria-label": title, onsubmit: (e) => { e.preventDefault(); shut(); run(); }, onkeydown: (e) => { if (e.key === "Escape") shut(); e.stopPropagation(); } },
+      h("h2", {}, title), text, h("div", { class: "pg-actions" }, h("button", { class: "small", type: "button", onclick: shut }, tr("Cancelar", "Cancel")), h("button", { class: "danger small" }, verb)));
     document.body.append(veil, box);
     box.querySelector("button").focus();
   }
-  const bar = (...kids) => h("header", { class: "yk-bar h-barra h-arriba" }, ...kids);
+  const bar = (...kids) => h("header", { class: "yk-bar" }, ...kids);
   const show = (next, ...nodes) => { view?.stop?.(); view = next; root.replaceChildren(...nodes); };
 
   // -- choosing ----------------------------------------------------------------------------------------------------------------
@@ -64,10 +64,10 @@
     const quick = [[String(year), String(year)], [month[0].toUpperCase() + month.slice(1), month], [tr("Últimos 90 días", "Last 90 days"), tr("los últimos 90 días", "the last 90 days")]];
     let range = null, chosen = new Map(), asked = 0;
     const said = h("p", { class: "yk-span", "aria-live": "polite" });
-    const text = h("input", { class: "h-campo", type: "search", "aria-label": tr("Otro periodo", "Another stretch"), placeholder: tr("Marzo, un proyecto, desde que empecé la novela", "March, a project, since I began the novel") });
-    const seg = h("div", { class: "h-seg", role: "group", "aria-label": tr("Cuándo", "When") }, quick.map(([label, q], i) => h("button", { "aria-pressed": String(!i), onclick: () => { text.value = ""; pick(q); } }, label)));
-    const apps = h("div", { class: "yk-apps" }), aside = h("div", { class: "yk-aside" }), note = h("span"), go = h("button", { class: "h-btn h-btn-1", disabled: true, onclick: make }, tr("Hacer el anuario", "Make the yearbook"));
-    const privates = [["money", tr("Dinero", "Money")], ["health", tr("Salud", "Health")], ["mail", tr("Correo", "Mail")]].map(([id, label]) => { const box = h("input", { type: "checkbox", class: "h-int", value: id }); aside.append(h("label", {}, box, label)); return box; });
+    const text = h("input", { class: "", type: "search", "aria-label": tr("Otro periodo", "Another stretch"), placeholder: tr("Marzo, un proyecto, desde que empecé la novela", "March, a project, since I began the novel") });
+    const seg = h("div", { class: "hub-seg", role: "group", "aria-label": tr("Cuándo", "When") }, quick.map(([label, q], i) => h("button", { "aria-pressed": String(!i), onclick: () => { text.value = ""; pick(q); } }, label)));
+    const apps = h("div", { class: "yk-apps" }), aside = h("div", { class: "yk-aside" }), note = h("span"), go = h("button", { class: "primary small", disabled: true, onclick: make }, tr("Hacer el anuario", "Make the yearbook"));
+    const privates = [["money", tr("Dinero", "Money")], ["health", tr("Salud", "Health")], ["mail", tr("Correo", "Mail")]].map(([id, label]) => { const box = h("input", { type: "checkbox", class: "", value: id }); aside.append(h("label", {}, box, label)); return box; });
     const paint = () => {
       const waking = [...chosen.values()].filter((a) => a.box.checked && a.starts).length, any = [...chosen.values()].some((a) => a.box.checked) || privates[0].checked;
       go.disabled = !range || !any;
@@ -85,11 +85,11 @@
       const before = new Map([...chosen].map(([id, a]) => [id, a.box.checked]));
       chosen = new Map();
       apps.replaceChildren(...got.apps.filter((a) => a.private !== "money").map((a) => {
-        const box = h("input", { type: "checkbox", class: "h-cas", checked: before.get(a.id) ?? a.on, onchange: paint });
+        const box = h("input", { type: "checkbox", class: "", checked: before.get(a.id) ?? a.on, onchange: paint });
         chosen.set(a.id, { ...a, box });
         return h("label", { class: "yk-app" }, box, h("span", {}, both(a.name)), a.starts ? h("small", {}, tr("parada", "stopped")) : null);
       }));
-      if (!got.apps.length) apps.replaceChildren(h("div", { class: "h-vacio" }, h("b", {}, tr("Ninguna app guarda nada de esas fechas", "No app keeps anything from those dates"))));
+      if (!got.apps.length) apps.replaceChildren(h("div", { class: "hub-empty" }, h("b", {}, tr("Ninguna app guarda nada de esas fechas", "No app keeps anything from those dates"))));
       paint();
     }
     async function make() {
@@ -102,10 +102,10 @@
     privates.forEach((b) => b.addEventListener("change", paint));
     const all = (on) => { for (const a of chosen.values()) a.box.checked = on; paint(); };
     const shelf = h("ul", { class: "yk-shelf" });
-    show({ stop: () => clearTimeout(wait) }, bar(h("a", { class: "h-btn h-btn-0", href: "/" }, icon(ICONS.back), "Hub"), h("b", {}, tr("Anuario", "Yearbook"))),
+    show({ stop: () => clearTimeout(wait) }, bar(h("a", { class: "ghost small", href: "/" }, icon(ICONS.back), "Hub"), h("b", {}, tr("Anuario", "Yearbook"))),
       h("main", { class: "yk-main" }, h("div", { class: "yk-setup" },
         h("div", {}, h("section", { class: "yk-block" }, h("h2", {}, tr("Cuándo", "When")), h("div", { class: "yk-when" }, seg, text), said),
-          h("section", { class: "yk-block" }, h("div", { class: "yk-head" }, h("h2", {}, tr("Qué cuenta", "What counts")), h("button", { class: "h-btn h-btn-0 h-btn-s", onclick: () => all(true) }, tr("Todas", "All")), h("button", { class: "h-btn h-btn-0 h-btn-s", onclick: () => all(false) }, tr("Ninguna", "None"))), apps),
+          h("section", { class: "yk-block" }, h("div", { class: "yk-head" }, h("h2", {}, tr("Qué cuenta", "What counts")), h("button", { class: "ghost small", onclick: () => all(true) }, tr("Todas", "All")), h("button", { class: "ghost small", onclick: () => all(false) }, tr("Ninguna", "None"))), apps),
           h("section", { class: "yk-block" }, h("h2", {}, tr("Fuera, salvo que lo metas", "Left out, unless you let it in")), aside), h("div", { class: "yk-go" }, go, note)),
         h("aside", {}, shelf))));
     pick(quick[0][1]);
@@ -116,21 +116,21 @@
   // -- making --------------------------------------------------------------------------------------------------------------------
   function making(id, first) {
     let live = true;
-    const line = h("p", { "aria-live": "polite" }), fill = h("div", { class: "h-prog", role: "progressbar" });
+    const line = h("p", { "aria-live": "polite" }), fill = h("div", { class: "pg-bar", role: "progressbar" });
     const paint = (card) => {
       const p = card.progress ?? { done: 0, total: 1 };
       fill.style.setProperty("--v", String(p.stage === "pictures" ? .7 + .3 * p.done / Math.max(1, p.total) : .7 * p.done / Math.max(1, p.total)));
       line.textContent = p.stage === "pictures" ? tr(`Imágenes: ${p.done} de ${p.total}`, `Pictures: ${p.done} of ${p.total}`) : p.now ? tr(`${p.now}: ${p.done} de ${p.total}`, `${p.now}: ${p.done} of ${p.total}`) : tr("Preguntando a las apps", "Asking the apps");
     };
-    show({ stop: () => { live = false; } }, bar(h("a", { class: "h-btn h-btn-0", href: "#" }, icon(ICONS.back), tr("Anuario", "Yearbook")), h("b", {}, both(first.title))),
-      h("main", { class: "yk-main" }, h("div", { class: "yk-making" }, line, fill, h("div", {}, h("button", { class: "h-btn", onclick: async () => { live = false; await api(`/${id}/stop`, {}); location.hash = ""; } }, tr("Cancelar", "Cancel"))))));
+    show({ stop: () => { live = false; } }, bar(h("a", { class: "ghost small", href: "#" }, icon(ICONS.back), tr("Anuario", "Yearbook")), h("b", {}, both(first.title))),
+      h("main", { class: "yk-main" }, h("div", { class: "yk-making" }, line, fill, h("div", {}, h("button", { class: "small", onclick: async () => { live = false; await api(`/${id}/stop`, {}); location.hash = ""; } }, tr("Cancelar", "Cancel"))))));
     paint(first);
     (async () => { while (live) { await new Promise((r) => setTimeout(r, 600)); if (!live) return; const got = await api(`/${id}?lang=${es() ? "es" : "en"}`); if (!live) return; if (got.state === "working") paint(got); else return open(id, ""); } })();
   }
   function broken(id, got) {
     const cut = got.state === "cut";
-    show({}, bar(h("a", { class: "h-btn h-btn-0", href: "#" }, icon(ICONS.back), tr("Anuario", "Yearbook"))), h("main", { class: "yk-main" }, h("div", { class: "h-vacio" }, h("b", {}, cut ? tr("Se quedó a medias", "It was cut short") : got.id ? tr("No se pudo hacer", "It could not be made") : tr("Ese anuario ya no está", "That yearbook is gone")), got.error && !cut ? h("span", {}, got.error) : null,
-      got.id ? h("div", {}, h("button", { class: "h-btn", onclick: async () => { await api(`/${id}/again`, {}); open(id, ""); } }, tr("Hacerlo otra vez", "Make it again")), " ", h("button", { class: "h-btn h-btn-0", onclick: async () => { await api(`/${id}/delete`, {}); location.hash = ""; } }, tr("Eliminar", "Delete"))) : h("a", { class: "h-btn", href: "#" }, tr("Hacer otro", "Make another")))));
+    show({}, bar(h("a", { class: "ghost small", href: "#" }, icon(ICONS.back), tr("Anuario", "Yearbook"))), h("main", { class: "yk-main" }, h("div", { class: "hub-empty" }, h("b", {}, cut ? tr("Se quedó a medias", "It was cut short") : got.id ? tr("No se pudo hacer", "It could not be made") : tr("Ese anuario ya no está", "That yearbook is gone")), got.error && !cut ? h("span", {}, got.error) : null,
+      got.id ? h("div", {}, h("button", { class: "small", onclick: async () => { await api(`/${id}/again`, {}); open(id, ""); } }, tr("Hacerlo otra vez", "Make it again")), " ", h("button", { class: "ghost small", onclick: async () => { await api(`/${id}/delete`, {}); location.hash = ""; } }, tr("Eliminar", "Delete"))) : h("a", { class: "small", href: "#" }, tr("Hacer otro", "Make another")))));
   }
 
   // -- the book ------------------------------------------------------------------------------------------------------------------------
@@ -145,14 +145,14 @@
     const src = (p) => `/api/yearbook/${id}/pic/${p.file}`;
     const table = h("div", { class: "yk-table" }), scroll = h("div", { class: "yk-scroll" }), side = h("aside", { class: "yk-side", hidden: true }), index = h("nav", { class: "yk-index", "aria-label": tr("Contenido", "Contents") });
     const back = h("button", { class: "yk-turn yk-back", "aria-label": tr("Página anterior", "Previous page"), onclick: () => go(-1) }, icon(ICONS.back)), next = h("button", { class: "yk-turn yk-next", "aria-label": tr("Página siguiente", "Next page"), onclick: () => go(1) }, icon(ICONS.next));
-    const shade = h("div", { class: "yk-shade" }), tool = h("div", { class: "yk-tool h-suelto", role: "toolbar", "aria-label": tr("Con esto", "With this"), hidden: true });
-    const outs = h("button", { class: "h-btn h-btn-0", onclick: () => panelOut() }), title = h("b"), pdf = h("button", { class: "h-btn", onclick: savePdf }, tr("Guardar en PDF", "Save as PDF"));
-    const more = h("button", { class: "h-btn h-btn-0 h-btn-i", "aria-label": tr("Más", "More"), onclick: () => menu(more, [
+    const shade = h("div", { class: "yk-shade" }), tool = h("div", { class: "yk-tool", role: "toolbar", "aria-label": tr("Con esto", "With this"), hidden: true });
+    const outs = h("button", { class: "ghost small", onclick: () => panelOut() }), title = h("b"), pdf = h("button", { class: "small", onclick: savePdf }, tr("Guardar en PDF", "Save as PDF"));
+    const more = h("button", { class: "ghost small", "aria-label": tr("Más", "More"), onclick: () => menu(more, [
       { title: tr("Color de la tapa", "Colour of the cover"), run: cloths }, { title: tr("Volver a preguntar a las apps", "Ask the apps again"), run: async () => { const r = await api(`/${id}/again`, {}); if (r.ok) open(id, ""); else toast(r.error, { bad: true }); } },
       { title: tr("Hacer otro", "Make another"), run: () => { location.hash = ""; } }, null,
-      { title: tr("Eliminar el anuario", "Delete the yearbook"), danger: true, run: () => ask(tr(`¿Eliminar «${data.book.cover.title.text}»?`, `Delete “${data.book.cover.title.text}”?`), tr("Se pierde lo que quitaste y cambiaste. Tus cosas siguen en sus apps.", "What you took out and changed is lost. Your things stay in their apps."), tr("Eliminar", "Delete"), async () => { await api(`/${id}/delete`, {}); location.hash = ""; }) }]) }, icon(ICONS.dots));
-    const toc = h("button", { class: "h-btn h-btn-0 h-btn-i", "aria-label": tr("Contenido", "Contents"), onclick: () => flowing?.querySelector('[data-key="title"]').scrollIntoView({ behavior: "smooth" }) }, icon(ICONS.list));
-    show({ stop: () => { alive = false; ended.abort(); removeEventListener("resize", sized); narrow.removeEventListener("change", render); }, key: keys }, bar(h("a", { class: "h-btn h-btn-0", href: "#", "aria-label": tr("Anuarios", "Yearbooks") }, icon(ICONS.back), h("span", { class: "yk-wide" }, tr("Anuarios", "Yearbooks"))), title, h("span", { class: "yk-grow" }), narrow.matches ? toc : null, outs, pdf, more), h("main", { class: "yk-main" }, table, scroll, side), index, tool);
+      { title: tr("Eliminar el anuario", "Delete the yearbook"), danger: true, run: () => ask(tr(`¿Eliminar «${data.book.cover.title.text}»?`, `Delete “${data.book.cover.title.text}”?`), tr("Se pierde lo que quitaste y cambiaste. Tus cosas siguen en sus apps.", "What you took out and changed is lost. Your things stay in their apps."), tr("Eliminar", "Delete"), async () => { await api(`/${id}/delete`, {}); location.hash = ""; }) }]) }, tr("Más", "More"));
+    const toc = h("button", { class: "ghost small", "aria-label": tr("Contenido", "Contents"), onclick: () => flowing?.querySelector('[data-key="title"]').scrollIntoView({ behavior: "smooth" }) }, icon(ICONS.list));
+    show({ stop: () => { alive = false; ended.abort(); removeEventListener("resize", sized); narrow.removeEventListener("change", render); }, key: keys }, bar(h("a", { class: "ghost small", href: "#", "aria-label": tr("Anuarios", "Yearbooks") }, icon(ICONS.back), h("span", { class: "yk-wide" }, tr("Anuarios", "Yearbooks"))), title, h("span", { class: "yk-grow" }), narrow.matches ? toc : null, outs, pdf, more), h("main", { class: "yk-main" }, table, scroll, side), index, tool);
     table.append(shade, back, next);
 
     // Composing: aside, and put on the table when it is ready.
@@ -224,7 +224,7 @@
       if (!node) return;
       node.classList.add("yk-held");
       const uri = node.dataset.hoardThing, key = node.dataset.ybOut, words = node.dataset.ybText ? node : node.querySelector("[data-yb-text]"), chapter = node.closest("[data-key^='chapter:']")?.dataset.key.slice(8), month = data.book.chapters.find((c) => c.key === chapter);
-      const b = (label, run) => h("button", { class: "h-btn h-btn-0 h-btn-s", onclick: (e) => { e.stopPropagation(); run(); } }, label);
+      const b = (label, run) => h("button", { class: "ghost small", onclick: (e) => { e.stopPropagation(); run(); } }, label);
       tool.replaceChildren(...[
         key ? b(tr("Quitar", "Take out"), () => takeOut(node)) : null, words ? b(tr("Cambiar el texto", "Change the text"), () => write(words)) : null,
         uri && month && month.hero?.uri !== uri && !node.closest(".yb-lead, .yb-also") ? b(tr("Ponerlo delante", "Put it first"), () => change({ front: { chapter, uri } })) : null,
@@ -285,10 +285,10 @@
       node.addEventListener("blur", () => end(true), { once: true });
       node.addEventListener("keydown", (e) => { e.stopPropagation(); if (e.key === "Enter") { e.preventDefault(); end(true); } else if (e.key === "Escape") end(false); });
     }
-    const panel = (name, rows) => side.replaceChildren(h("header", {}, h("span", {}, name), h("button", { class: "h-btn h-btn-0 h-btn-i", "aria-label": tr("Cerrar", "Close"), onclick: () => { side.hidden = true; sized(); } }, icon(ICONS.close))), rows);
+    const panel = (name, rows) => side.replaceChildren(h("header", {}, h("span", {}, name), h("button", { class: "ghost small", "aria-label": tr("Cerrar", "Close"), onclick: () => { side.hidden = true; sized(); } }, icon(ICONS.close))), rows);
     function panelOut() {
       side.hidden = false;
-      const rows = h("ul", {}, data.out.map((o) => h("li", {}, h("div", {}, o.name), h("button", { class: "h-btn h-btn-s", onclick: async () => { await change({ back: o.key }); if (data.out.length) panelOut(); else { side.hidden = true; sized(); } } }, tr("Devolver", "Put back")))));
+      const rows = h("ul", {}, data.out.map((o) => h("li", {}, h("div", {}, o.name), h("button", { class: "small", onclick: async () => { await change({ back: o.key }); if (data.out.length) panelOut(); else { side.hidden = true; sized(); } } }, tr("Devolver", "Put back")))));
       panel(tr("Quitado", "Taken out"), rows);
       sized();
     }
@@ -296,11 +296,11 @@
       const got = await api(`/${id}/more?chapter=${encodeURIComponent(month.key)}&lang=${es() ? "es" : "en"}`);
       if (!got.ok) return toast(got.error, { bad: true });
       side.hidden = false;
-      panel(tr(`Más de ${month.name.toLowerCase()}`, `More from ${month.name}`), h("ul", {}, got.things.map((t) => h("li", {}, t.picture ? h("img", { src: src(t.picture), alt: "" }) : null, h("div", {}, t.title, h("small", {}, t.caption)), h("button", { class: "h-btn h-btn-s", onclick: async (e) => { e.target.closest("li").remove(); await change({ add: t.uri }); } }, tr("Poner", "Put in"))))));
+      panel(tr(`Más de ${month.name.toLowerCase()}`, `More from ${month.name}`), h("ul", {}, got.things.map((t) => h("li", {}, t.picture ? h("img", { src: src(t.picture), alt: "" }) : null, h("div", {}, t.title, h("small", {}, t.caption)), h("button", { class: "small", onclick: async (e) => { e.target.closest("li").remove(); await change({ add: t.uri }); } }, tr("Poner", "Put in"))))));
       sized();
     }
     function cloths() {
-      const box = h("div", { class: "yk-cloths" }, data.book.cover.cloths.map((c) => h("button", { style: `background:${c}`, "aria-label": c, "aria-pressed": String(c === data.book.cover.cloth), onclick: () => { document.querySelector(".h-menu")?.remove(); change({ cloth: c }).then(() => { if (!narrow.matches) turnTo(1); }); } })));
+      const box = h("div", { class: "yk-cloths" }, data.book.cover.cloths.map((c) => h("button", { style: `background:${c}`, "aria-label": c, "aria-pressed": String(c === data.book.cover.cloth), onclick: () => { document.querySelector(".pg-menu")?.remove(); change({ cloth: c }).then(() => { if (!narrow.matches) turnTo(1); }); } })));
       setTimeout(() => menu(more, [box]), 0);
     }
     async function savePdf() {

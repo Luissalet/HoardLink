@@ -116,7 +116,7 @@ def test_a_mode_has_its_own_and_can_go_back_to_the_usual(desk_page):
     open_, f, layer = desk_page
     f.save({"mode": "todo", "monitors": {"m1": ["dia"], "m2": ["mapa"]}, "wait": True})
     page = open_()
-    page.click(".pt .h-seg >> text=Escribir")
+    page.click(".pt .hub-seg >> text=Escribir")
     page.click("[data-pt='mon-m2']")
     assert "Lo mismo que sin modo" in page.inner_text(".pt-ficha")
     page.click(".pt-cosa:has-text('Apagada')")

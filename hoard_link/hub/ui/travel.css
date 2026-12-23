@@ -1,5 +1,5 @@
 /* «Viaje» (travel.js), in the Hub and on the page that this PC shows while the Hub is away. Everything else comes from hoard-theme.css. */
-.vj{display:block;min-height:0;color:var(--text);font:400 var(--hub-fs-2)/20px var(--hoard-font-sans);font-variant-numeric:tabular-nums;background:none}
+.vj{display:block;min-height:0;color:var(--text);font:400 var(--hub-fs-2)/20px var(--font);font-variant-numeric:tabular-nums;background:none}
 /* `:is(.vj,#vj)`: this page keeps its own table and headings over those that the shell gives to every other page. */
 #sys .vj{display:flow-root;margin:-16px -20px}
 :is(.vj,#vj) :is(h2,h3,p,ul,ol,figure){margin:0;padding:0;letter-spacing:normal;text-transform:none}

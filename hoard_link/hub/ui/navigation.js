@@ -36,13 +36,14 @@
     {id: 'apps', label: ['Aplicaciones', 'Applications'], description: ['Abre una aplicación o gestiona sus grupos de arranque.', 'Open an app or manage startup groups.']},
     {id: 'communication', label: ['Bandeja', 'Inbox'], defaultView: 'notify', facets: ['notify', 'summaries', 'mailgate', 'chats', 'today', 'capture', 'changes', 'refs', 'search'], description: ['Avisos, correo, chats y enlaces de la familia.', 'Family notifications, mail, chats and links.']},
     {id: 'automation', label: ['Automatización', 'Automation'], facets: ['jobs', 'rules', 'shortcuts', 'can', 'modes', 'work', 'flows', 'taste', 'prose', 'purchases'], description: ['Trabajos, reglas, tareas programadas y compras.', 'Work, rules, scheduled jobs and purchases.']},
-    {id: 'system', label: ['Sistema', 'System'], defaultView: 'resources', facets: ['resources', 'services', 'knowledge_status', 'capabilities', 'skills', 'agent_sessions', 'repos', 'compiled_ui', 'integration', 'events', 'trace_graph', 'map', 'faults', 'model', 'app_host', 'backups', 'yesterday', 'audit', 'web'], description: ['Recursos, servidores y mantenimiento del entorno compartido.', 'Resources, servers and shared environment maintenance.']},
+    {id: 'system', label: ['Sistema', 'System'], defaultView: 'resources', facets: ['resources', 'services', 'knowledge_status', 'capabilities', 'skills', 'agent_sessions', 'repos', 'compiled_ui', 'integration', 'events', 'trace_graph', 'map', 'faults', 'model', 'app_host', 'backups', 'yesterday', 'audit', 'web', 'screens'], description: ['Recursos, servidores y mantenimiento del entorno compartido.', 'Resources, servers and shared environment maintenance.']},
   ];
   const descriptions = {
     notify: ['Avisos de tus aplicaciones, con filtros de estado y esfera.', 'Notifications from your apps, filtered by state and sphere.'],
     mailgate: ['Consulta el correo guardado y abre cada mensaje para leerlo.', 'Browse stored mail and open each message to read it.'],
     chats: ['Conversaciones de tus fuentes conectadas, con búsqueda y filtros.', 'Conversations from your connected sources, with search and filters.'],
     summaries: ['Lo que queda por ver, una línea por cosa, y qué puede interrumpir.', 'What is left to see, one line per thing, and what may interrupt.'],
+    screens: ['Qué se ve en cada monitor en cada modo.', 'What each monitor shows in each mode.'],
     map: ['Qué hace cada aplicación y para quién, ahora o a otra hora.', 'What each application does and for whom, now or at another time.'],
     app_orders: ['Una frase y varias aplicaciones hacen las piezas; tú conservas o corriges cada una.', 'One sentence and several applications make the pieces; you keep or correct each one.'],
     can: ['Di lo que quieres hacer y qué aplicación lo hace.', 'Say what you want to do and which application does it.'],

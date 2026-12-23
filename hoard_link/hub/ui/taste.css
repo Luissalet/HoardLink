@@ -1,5 +1,5 @@
 /* «Lo que conservas» (facet taste), on the family's theme. */
-.ta { display: flex; flex-direction: column; gap: 10px; min-width: 0; font: 400 var(--hub-fs-2)/1.45 var(--hoard-font-sans); color: var(--text); font-variant-numeric: tabular-nums; }
+.ta { display: flex; flex-direction: column; gap: 10px; min-width: 0; font: 400 var(--hub-fs-2)/1.45 var(--font); color: var(--text); font-variant-numeric: tabular-nums; }
 .ta p { margin: 0; }
 .ta .ta-soft { color: var(--muted); }
 .ta-tools, .ta-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
@@ -16,7 +16,7 @@
 .ta-say { font-weight: 500; }
 .ta-detail { display: flex; flex-direction: column; gap: 12px; min-width: 0; padding: 12px 0 12px 14px; border-left: 1px solid var(--line); }
 .ta-correct { display: flex; flex-direction: column; gap: 8px; margin: 0; }
-.ta-correct textarea { height: auto; min-height: 52px; padding: 6px 9px; resize: vertical; font: 500 var(--hub-fs-2)/1.45 var(--hoard-font-sans); color: var(--text); }
+.ta-correct textarea { height: auto; min-height: 52px; padding: 6px 9px; resize: vertical; font: 500 var(--hub-fs-2)/1.45 var(--font); color: var(--text); }
 .ta-correct .ta-row > .ta-soft { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ta-facts { display: grid; gap: 2px; }
 .ta-facts > :first-child::first-letter { text-transform: uppercase; }

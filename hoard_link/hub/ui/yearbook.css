@@ -5,41 +5,42 @@
 @font-face { font-family: "Yearbook Literata"; src: url("/ui/yearbook-fonts/literata-400.woff2") format("woff2"); font-weight: 400; }
 @font-face { font-family: "Yearbook Literata"; src: url("/ui/yearbook-fonts/literata-400-italic.woff2") format("woff2"); font-weight: 400; font-style: italic; }
 html, body { height: 100%; margin: 0; }
-.yk { height: 100%; display: flex; flex-direction: column; background: var(--hoard-base); color: var(--hoard-tinta); }
+.yk { height: 100%; display: flex; flex-direction: column; background: var(--hoard-surface); color: var(--text); }
 .yk [hidden] { display: none !important; }
-.yk-bar { display: flex; align-items: center; gap: 6px; height: 44px; padding: 0 8px 0 12px; flex: none; border-bottom: 1px solid var(--hoard-linea); position: relative; z-index: 5; }
+.yk-bar { display: flex; align-items: center; gap: 6px; height: 44px; padding: 0 8px 0 12px; flex: none; border-bottom: 1px solid var(--line); position: relative; z-index: 5; }
 .yk-bar b { font-weight: 600; }
+.yk-bar a { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); text-decoration: none; } .yk-bar a:hover { color: var(--text); }
 .yk-grow { flex: 1; min-width: 0; }
 .yk-main { flex: 1; min-height: 0; position: relative; display: flex; }
 
 /* choosing */
 .yk-setup { flex: 1; overflow: auto; display: grid; grid-template-columns: minmax(0, 660px) minmax(190px, 300px); gap: 0 56px; padding: 26px 32px 60px; align-content: start; }
-.yk-setup h2 { font-size: var(--hoard-f2); font-weight: 600; margin: 0 0 8px; }
+.yk-setup h2 { font-size: var(--hub-fs-2); font-weight: 600; margin: 0 0 8px; }
 .yk-block { padding: 0 0 22px; }
-.yk-block + .yk-block { border-top: 1px solid var(--hoard-linea-suave); padding-top: 18px; }
+.yk-block + .yk-block { border-top: 1px solid var(--line); padding-top: 18px; }
 .yk-when { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
-.yk-when .h-campo { flex: 1 1 250px; width: auto; }
-.yk-span { color: var(--hoard-tinta-2); margin: 9px 0 0; min-height: 18px; }
-.yk-span[data-bad] { color: var(--hoard-peligro-tinta); }
+.yk-when input { flex: 1 1 250px; width: auto; }
+.yk-span { color: var(--muted); margin: 9px 0 0; min-height: 18px; }
+.yk-span[data-bad] { color: var(--red); }
 .yk-head { display: flex; align-items: baseline; gap: 6px; }
 .yk-head h2 { flex: 1; }
 .yk-apps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 14px; }
-.yk-app { display: flex; align-items: center; gap: 9px; min-height: 30px; cursor: pointer; border-radius: var(--hoard-r2); padding: 0 6px; margin: 0 -6px; }
-.yk-app:hover { background: var(--hoard-pasar); }
+.yk-app { display: flex; align-items: center; gap: 9px; min-height: 30px; cursor: pointer; border-radius: var(--hoard-radius-sm); padding: 0 6px; margin: 0 -6px; }
+.yk-app:hover { background: var(--hoard-hover); }
 .yk-app span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.yk-app small { color: var(--hoard-tinta-3); font-size: var(--hoard-f0); }
+.yk-app small { color: var(--muted); font-size: var(--hub-fs-1); }
 .yk-aside { display: flex; gap: 8px 30px; flex-wrap: wrap; }
 .yk-aside label { display: flex; gap: 9px; align-items: center; min-height: 30px; cursor: pointer; }
-.yk-go { display: flex; gap: 14px; align-items: center; color: var(--hoard-tinta-2); }
+.yk-go { display: flex; gap: 14px; align-items: center; color: var(--muted); }
 .yk-shelf { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 20px 16px; align-items: end; }
 .yk-book { display: block; width: 100%; border: 0; padding: 0; background: none; color: inherit; text-align: left; cursor: pointer; font: inherit; }
-.yk-book i { display: flex; align-items: flex-end; aspect-ratio: 17 / 24; padding: 9px 8px; background: var(--cloth, #36363a); color: #efe8d8; font: 400 13px/16px var(--hoard-serif); border-radius: 1px 2px 2px 1px; box-shadow: inset 3px 0 0 rgb(0 0 0 / .22), var(--hoard-s2); overflow: hidden; }
-.yk-book:hover i { box-shadow: inset 3px 0 0 rgb(0 0 0 / .22), 0 0 0 1px var(--hoard-filo-vivo), var(--hoard-s2); }
-.yk-book small { display: block; margin-top: 7px; color: var(--hoard-tinta-3); font-size: var(--hoard-f0); }
+.yk-book i { display: flex; align-items: flex-end; aspect-ratio: 17 / 24; padding: 9px 8px; background: var(--cloth, #36363a); color: #efe8d8; font: 400 13px/16px var(--hoard-font-serif); border-radius: 1px 2px 2px 1px; box-shadow: inset 3px 0 0 rgb(0 0 0 / .22), var(--hoard-shadow); overflow: hidden; }
+.yk-book:hover i { box-shadow: inset 3px 0 0 rgb(0 0 0 / .22), 0 0 0 1px var(--hoard-shadow), var(--hoard-shadow); }
+.yk-book small { display: block; margin-top: 7px; color: var(--muted); font-size: var(--hub-fs-1); }
 
 /* making */
 .yk-making { margin: auto; width: 340px; max-width: calc(100% - 40px); display: grid; gap: 12px; }
-.yk-making p { margin: 0; color: var(--hoard-tinta-2); }
+.yk-making p { margin: 0; color: var(--muted); }
 
 /* the book on the table */
 .yk-table { flex: 1; min-width: 0; position: relative; overflow: hidden; }
@@ -52,37 +53,37 @@ html, body { height: 100%; margin: 0; }
 .yk-table .yb-left.yk-on:not(.yb-cover)::after, .yk-table .yb-right.yk-on:not(.yb-cover)::after { content: ""; position: absolute; top: 0; bottom: 0; width: 5mm; pointer-events: none; }
 .yk-table .yb-left.yk-on:not(.yb-cover)::after { right: 0; background: linear-gradient(to left, rgb(0 0 0 / .11), transparent); }
 .yk-table .yb-right.yk-on:not(.yb-cover)::after { left: 0; background: linear-gradient(to right, rgb(0 0 0 / .11), transparent); }
-.yk-turn { position: absolute; top: 0; bottom: 0; width: 64px; border: 0; background: none; color: var(--hoard-tinta-3); cursor: pointer; display: grid; place-items: center; }
-.yk-turn:hover { color: var(--hoard-tinta); background: var(--hoard-pasar); }
+.yk-turn { position: absolute; top: 0; bottom: 0; width: 64px; border: 0; background: none; color: var(--muted); cursor: pointer; display: grid; place-items: center; }
+.yk-turn:hover { color: var(--text); background: var(--hoard-hover); }
 .yk-turn[disabled] { visibility: hidden; }
 .yk-turn.yk-back { left: 0; } .yk-turn.yk-next { right: 0; }
-.yk-index { display: flex; gap: 1px; align-items: center; height: 36px; flex: none; border-top: 1px solid var(--hoard-linea); padding: 0 10px; overflow-x: auto; scrollbar-width: none; }
-.yk-index button { border: 0; background: none; color: var(--hoard-tinta-2); height: 26px; padding: 0 8px; border-radius: var(--hoard-r2); font: inherit; font-size: var(--hoard-f1); white-space: nowrap; cursor: pointer; }
-.yk-index button:hover { background: var(--hoard-pasar); color: var(--hoard-tinta); }
-.yk-index button[aria-current="true"] { background: var(--hoard-elegido); color: var(--hoard-tinta); }
-.yk-index .yk-tale { font-family: var(--hoard-serif); font-style: italic; max-width: 190px; overflow: hidden; text-overflow: ellipsis; }
+.yk-index { display: flex; gap: 1px; align-items: center; height: 36px; flex: none; border-top: 1px solid var(--line); padding: 0 10px; overflow-x: auto; scrollbar-width: none; }
+.yk-index button { border: 0; background: none; color: var(--muted); height: 26px; padding: 0 8px; border-radius: var(--hoard-radius-sm); font: inherit; font-size: var(--hub-fs-1); white-space: nowrap; cursor: pointer; }
+.yk-index button:hover { background: var(--hoard-hover); color: var(--text); }
+.yk-index button[aria-current="true"] { background: var(--hoard-accent-soft); color: var(--text); }
+.yk-index .yk-tale { font-family: var(--hoard-font-serif); font-style: italic; max-width: 190px; overflow: hidden; text-overflow: ellipsis; }
 
 /* on the paper: what answers to the hand */
 .yk [data-hoard-thing], .yk [data-yb-go], .yk [data-yb-page] { cursor: pointer; }
 .yk .yb-a:hover, .yk .yb-contents li:hover a, .yk .yb-pages a:hover { text-decoration: underline; text-decoration-thickness: from-font; text-underline-offset: .18em; }
-.yk .yk-held { outline: .35mm solid var(--hoard-acento-bajo); outline-offset: 1.6mm; }
+.yk .yk-held { outline: .35mm solid var(--accent-2); outline-offset: 1.6mm; }
 .yk .yb-flow .yk-held { outline-width: 1.5px; outline-offset: 5px; }
-.yk svg .yk-held .yb-band { stroke: var(--hoard-acento-bajo); stroke-width: .5; }
+.yk svg .yk-held .yb-band { stroke: var(--accent-2); stroke-width: .5; }
 .yk .yb-page :focus-visible, .yk .yb-flow :focus-visible { outline: .45mm solid #a9761a; outline-offset: 1mm; }
 .yk [contenteditable="true"], .yk [contenteditable="plaintext-only"] { outline: .3mm solid #a9761a; outline-offset: 1mm; cursor: text; }
-.yk-tool { position: fixed; z-index: 20; display: flex; gap: 2px; padding: 3px; border-radius: var(--hoard-r3); }
-.yk-side { width: 320px; flex: none; border-left: 1px solid var(--hoard-linea); display: flex; flex-direction: column; min-height: 0; background: var(--hoard-base); }
+.yk-tool { position: fixed; z-index: 20; display: flex; gap: 2px; padding: 3px; border-radius: var(--hoard-radius); }
+.yk-side { width: 320px; flex: none; border-left: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; background: var(--hoard-surface); }
 .yk-side header { display: flex; align-items: center; height: 38px; padding: 0 6px 0 12px; font-weight: 600; flex: none; }
 .yk-side header span { flex: 1; }
 .yk-side ul { list-style: none; margin: 0; padding: 0 6px 12px; overflow: auto; }
-.yk-side li { display: flex; gap: 10px; align-items: center; padding: 6px; border-radius: var(--hoard-r2); }
-.yk-side li:hover { background: var(--hoard-pasar); }
+.yk-side li { display: flex; gap: 10px; align-items: center; padding: 6px; border-radius: var(--hoard-radius-sm); }
+.yk-side li:hover { background: var(--hoard-hover); }
 .yk-side li div { flex: 1; min-width: 0; }
-.yk-side li small { display: block; color: var(--hoard-tinta-3); font-size: var(--hoard-f0); }
+.yk-side li small { display: block; color: var(--muted); font-size: var(--hub-fs-1); }
 .yk-side li img { width: 52px; height: 40px; object-fit: cover; flex: none; border-radius: 2px; }
 .yk-cloths { display: grid; grid-template-columns: repeat(4, 34px); gap: 6px; padding: 8px; }
-.yk-cloths button { width: 34px; height: 46px; border: 0; border-radius: 2px; cursor: pointer; box-shadow: inset 2px 0 0 rgb(0 0 0 / .22), 0 0 0 1px var(--hoard-borde); }
-.yk-cloths button[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--hoard-acento); }
+.yk-cloths button { width: 34px; height: 46px; border: 0; border-radius: 2px; cursor: pointer; box-shadow: inset 2px 0 0 rgb(0 0 0 / .22), 0 0 0 1px var(--line); }
+.yk-cloths button[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--accent); }
 
 /* one column */
 .yk-scroll { flex: 1; overflow: auto; background: #fbfaf6; }
@@ -91,11 +92,11 @@ html, body { height: 100%; margin: 0; }
   .yk-setup { grid-template-columns: minmax(0, 1fr); padding: 16px 16px 60px; gap: 26px; }
   .yk-apps { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .yk-app, .yk-aside label { min-height: 44px; }
-  .yk-when .h-seg { width: 100%; } .yk-when .h-seg button { flex: 1; padding: 0 4px; }
-  .yk-when .h-campo { flex-basis: 100%; }
+  .yk-when .hub-seg { width: 100%; } .yk-when .hub-seg button { flex: 1; padding: 0 4px; }
+  .yk-when input { flex-basis: 100%; }
   .yk-bar { height: 48px; } .yk-wide { display: none !important; }
   .yk-index { display: none; }
   .yk-side { position: absolute; inset: 0; width: auto; border: 0; z-index: 6; }
   .yk-tool { left: 12px !important; right: 12px; top: auto !important; bottom: 14px; justify-content: space-around; }
-  .yk-tool .h-btn { height: 42px; flex: 1; }
+  .yk-tool button { height: 42px; flex: 1; }
 }

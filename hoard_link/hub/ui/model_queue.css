@@ -1,7 +1,7 @@
 /* «Modelo» (ui/model_queue.js). Sizes and colours of the family theme. */
 .mq{font-size:var(--hub-fs-2);color:var(--text)}
-.mq-estado{display:flex;align-items:baseline;gap:4px 16px;flex-wrap:wrap;padding:4px 8px 12px}.mq-estado b{font:600 var(--hub-fs-3)/22px var(--hoard-font-sans)}.mq-estado span{font-size:var(--hub-fs-1);color:var(--muted)}
-.mq h3{margin:0;font:600 var(--hub-fs-1)/28px var(--hoard-font-sans);color:var(--text)}
+.mq-estado{display:flex;align-items:baseline;gap:4px 16px;flex-wrap:wrap;padding:4px 8px 12px}.mq-estado b{font:600 var(--hub-fs-3)/22px var(--font)}.mq-estado span{font-size:var(--hub-fs-1);color:var(--muted)}
+.mq h3{margin:0;font:600 var(--hub-fs-1)/28px var(--font);color:var(--text)}
 .mq-cabeza{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 8px 4px}
 .mq-lista{list-style:none;margin:0;padding:0;border-top:1px solid var(--line)}
 .mq-fila{display:grid;gap:12px;align-items:center;min-height:42px;padding:4px 8px;border-bottom:1px solid var(--line)}.mq-fila:hover{background:var(--hoard-hover)}

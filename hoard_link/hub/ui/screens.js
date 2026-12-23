@@ -128,21 +128,21 @@
     if (force || !typing) part('options', settings && [view.settings, view.taken], () => (settings ? options() : null));
   }
   function tools() {
-    const seg = el('div', 'h-seg'); seg.setAttribute('role', 'group'); seg.setAttribute('aria-label', tr('Modo', 'Mode'));
+    const seg = el('div', 'hub-seg'); seg.setAttribute('role', 'group'); seg.setAttribute('aria-label', tr('Modo', 'Mode'));
     for (const one of view.modes.length ? view.modes : [{id: 'todo', name: {es: 'Todo', en: 'Everything'}}]) {
       const b = button(L(one.name), '', () => { mode = one.id; draw(true); }); b.setAttribute('aria-pressed', String(one.id === mode)); b.dataset.pt = 'mode-' + one.id; seg.append(b);
     }
-    const go = button(active() ? tr('Colocar', 'Place') : tr('Entrar y colocar', 'Enter and place'), 'h-btn h-btn-1', async () => {
+    const go = button(active() ? tr('Colocar', 'Place') : tr('Entrar y colocar', 'Enter and place'), 'primary small', async () => {
       if (!active()) { await window.HubModes?.set(mode); await settle(); } else if (await ask('/place', {force: true}, tr('Colocado', 'Placed'))) settle();
     });
     go.disabled = !view.available;
-    const back = button(tr('Deshacer', 'Undo'), 'h-btn', () => ask('/undo', {}, tr('Todo como estaba', 'Everything as it was'))); back.disabled = !view.can_undo;
-    const keep = button(tr('Guardar como está', 'Save as it is now'), 'h-btn', () => ask('/save', {mode, now: true}, tr('Guardado', 'Saved'))); keep.disabled = !view.available;
-    const wrap = el('div', 'pt-mas'), more = button(tr('Más', 'More'), 'h-btn h-btn-0', () => (menu ? shut() : open())); more.setAttribute('aria-haspopup', 'menu'); more.setAttribute('aria-expanded', 'false'); more.dataset.pt = 'more';
+    const back = button(tr('Deshacer', 'Undo'), 'small', () => ask('/undo', {}, tr('Todo como estaba', 'Everything as it was'))); back.disabled = !view.can_undo;
+    const keep = button(tr('Guardar como está', 'Save as it is now'), 'small', () => ask('/save', {mode, now: true}, tr('Guardado', 'Saved'))); keep.disabled = !view.available;
+    const wrap = el('div', 'pt-mas'), more = button(tr('Más', 'More'), 'ghost small', () => (menu ? shut() : open())); more.setAttribute('aria-haspopup', 'menu'); more.setAttribute('aria-expanded', 'false'); more.dataset.pt = 'more';
     function shut() { menu?.remove(); menu = null; more.setAttribute('aria-expanded', 'false'); }
     function open() {
-      menu = el('div', 'pt-menu h-suelto'); menu.setAttribute('role', 'menu'); more.setAttribute('aria-expanded', 'true');
-      const row = (label, run, off) => { const b = button(label, 'h-fila', () => { shut(); run(); }); b.setAttribute('role', 'menuitem'); b.disabled = !!off; menu.append(b); };
+      menu = el('div', 'pt-menu'); menu.setAttribute('role', 'menu'); more.setAttribute('aria-expanded', 'true');
+      const row = (label, run, off) => { const b = button(label, 'pg-line', () => { shut(); run(); }); b.setAttribute('role', 'menuitem'); b.disabled = !!off; menu.append(b); };
       row(tr('Ver el nombre en cada monitor', 'Show the name on each monitor'), () => ask('/identify', {}), !view.available);
       row(view.dark ? tr('Encender las vistas', 'Turn the views on') : tr('Apagar las vistas', 'Turn the views off'), async () => { await ask('/dark', {}); refresh(); });
       row(tr('Repartir por mí', 'Arrange them for me'), async () => {
@@ -160,7 +160,7 @@
     }
     wrap.append(more);
     const undrawn = view.panels_error && view.available && view.monitors.some(m => m.here && m.items.some(i => i.as === 'ambient'));
-    const says = view.applying ? el('span', 'h-carga', tr('Colocando', 'Placing')) : undrawn ? el('span', 'pt-dice', tr('Falta la ventana de escritorio del Hub (carpeta shell)', 'The Hub desktop window is missing (shell folder)')) : null;
+    const says = view.applying ? el('span', 'hint', tr('Colocando', 'Placing')) : undrawn ? el('span', 'pt-dice', tr('Falta la ventana de escritorio del Hub (carpeta shell)', 'The Hub desktop window is missing (shell folder)')) : null;
     return node('div', 'pt-herr', seg, says, el('span', 'pt-crece'), go, back, keep, wrap);
   }
 
@@ -241,7 +241,7 @@
     const list = node('div', 'pt-fuera', el('b', '', tr('No están conectados', 'Not connected')));
     for (const m of off) {
       const waits = [...new Set([...holds(m).items.map(i => i.name), ...m.waiting.map(w => w.title)])];
-      const forget = button(tr('Olvidar', 'Forget'), 'h-btn h-btn-0 h-btn-s', async () => {
+      const forget = button(tr('Olvidar', 'Forget'), 'ghost small', async () => {
         if (waits.length && forget.dataset.sure !== '1') { forget.dataset.sure = '1'; forget.textContent = tr('¿Olvidarlo?', 'Forget it?'); return; }
         if (await ask('/monitor', {id: m.id, forget: true})) refresh();
       });
@@ -251,10 +251,10 @@
   }
 
   function choices() {
-    const find = el('input', 'h-campo'); find.type = 'search'; find.value = filter; find.placeholder = tr('Buscar app o cosa', 'Search an app or a thing'); find.setAttribute('aria-label', find.placeholder); find.dataset.pt = 'find';
+    const find = el('input', ''); find.type = 'search'; find.value = filter; find.placeholder = tr('Buscar app o cosa', 'Search an app or a thing'); find.setAttribute('aria-label', find.placeholder); find.dataset.pt = 'find';
     const list = el('div', 'pt-cosas'), to = () => view.monitors.find(x => x.id === chosen);
     const one = (what, name, title) => {
-      const b = button('', 'h-fila pt-cosa', () => { if (to()) add(to(), what); }); b.append(icon(what), el('span', '', name)); b.title = title || name;
+      const b = button('', 'pg-line pt-cosa', () => { if (to()) add(to(), what); }); b.append(icon(what), el('span', '', name)); b.title = title || name;
       b.draggable = true; b.ondragstart = event => { event.dataTransfer.setData(DRAG, JSON.stringify({what})); event.dataTransfer.effectAllowed = 'copyMove'; }; return b;
     };
     const fold = s => String(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
@@ -278,21 +278,21 @@
 
   function sheet(m) {
     const {items, from} = holds(m), aside = el('aside', 'pt-ficha'), again = async promise => { if (await promise) refresh(); };
-    const name = el('input', 'h-campo'); name.value = m.name; name.placeholder = L(m.place); name.dataset.pt = 'name'; name.onchange = () => again(ask('/monitor', {id: m.id, name: name.value}));
-    const far = el('select', 'h-sel'), cm = m.distance_cm || view.settings.distance_cm; far.dataset.pt = 'far';
+    const name = el('input', ''); name.value = m.name; name.placeholder = L(m.place); name.dataset.pt = 'name'; name.onchange = () => again(ask('/monitor', {id: m.id, name: name.value}));
+    const far = el('select', ''), cm = m.distance_cm || view.settings.distance_cm; far.dataset.pt = 'far';
     for (const d of [...new Set([60, 100, 150, 200, 300, 400, cm])].sort((a, b) => a - b)) { const o = el('option', '', d < 100 ? `${d} cm` : `${number(d / 100)} m`); o.value = d; far.append(o); }
     far.value = cm; far.onchange = () => again(ask('/monitor', {id: m.id, distance_cm: Number(far.value)}));
-    const dim = el('input', 'h-int'); dim.type = 'checkbox'; dim.checked = m.dim !== false; dim.dataset.pt = 'dim'; dim.onchange = () => ask('/monitor', {id: m.id, dim: dim.checked});
-    const row = (label, input) => { const l = el(input.tagName === 'SPAN' ? 'div' : 'label', 'h-dato'); l.append(el('span', '', label), input); return l; };
+    const dim = el('input', ''); dim.type = 'checkbox'; dim.checked = m.dim !== false; dim.dataset.pt = 'dim'; dim.onchange = () => ask('/monitor', {id: m.id, dim: dim.checked});
+    const row = (label, input) => { const l = el(input.tagName === 'SPAN' ? 'div' : 'label', 'pg-field'); l.append(el('span', '', label), input); return l; };
     aside.append(el('h2', '', called(m)), node('div', '', row(tr('Nombre', 'Name'), name), row(tr('Modelo', 'Model'), el('span', '', `${m.label}, ${m.inches ? `${number(m.inches)}", ` : ''}${m.rect[2]} × ${m.rect[3]}`)),
       row(tr('Se lee a', 'Read from'), far), row(tr('Atenuar', 'Dim'), dim)));
     const list = el('div', 'pt-tiene');
     items.forEach((i, n) => {
       const change = next => put(m, items.map((o, k) => (k === n ? {...o, ...next} : o)));
       const ways = view.views.find(v => v.what === i.what)?.as || (i.what.startsWith('cosa:') ? ['ambient', 'window'] : ['window']);
-      const one = node('div', '', node('div', 'pt-linea', icon(i.what), el('b', '', i.name), button(tr('Quitar', 'Remove'), 'h-btn h-btn-0 h-btn-s', () => put(m, items.filter((_, k) => k !== n)))));
+      const one = node('div', '', node('div', 'pt-linea', icon(i.what), el('b', '', i.name), button(tr('Quitar', 'Remove'), 'ghost small', () => put(m, items.filter((_, k) => k !== n)))));
       if (ways.length > 1) {
-        const seg = el('div', 'h-seg'); seg.setAttribute('role', 'group'); seg.setAttribute('aria-label', tr('Cómo se ve', 'How it is shown')); seg.style.justifySelf = 'start';
+        const seg = el('div', 'hub-seg'); seg.setAttribute('role', 'group'); seg.setAttribute('aria-label', tr('Cómo se ve', 'How it is shown')); seg.style.justifySelf = 'start';
         for (const way of ways) { const b = button(way === 'ambient' ? tr('De lejos', 'From afar') : tr('Su ventana', 'Its window'), '', () => change({as: way})); b.setAttribute('aria-pressed', String(way === i.as)); seg.append(b); } one.append(seg);
       }
       const pieces = el('div', 'pt-partes' + (upright(m) ? ' de-pie' : '')); pieces.setAttribute('role', 'group'); pieces.setAttribute('aria-label', tr('Parte del monitor', 'Part of the monitor'));
@@ -302,13 +302,13 @@
         b.setAttribute('aria-pressed', String(i.area === a.id)); b.append(mark); pieces.append(b);
       }
       one.append(pieces);
-      if (active() && STATUS[i.status]) one.append(node('div', 'pt-linea', el('span', 'pt-dice', tr(...STATUS[i.status])), m.here && !i.what.startsWith('programa:') ? button(i.status === 'closed' ? tr('Abrir', 'Open') : tr('Devolver a su sitio', 'Put it back'), 'h-btn h-btn-s', async () => { if (await ask('/place', {force: true})) settle(); }) : null));
+      if (active() && STATUS[i.status]) one.append(node('div', 'pt-linea', el('span', 'pt-dice', tr(...STATUS[i.status])), m.here && !i.what.startsWith('programa:') ? button(i.status === 'closed' ? tr('Abrir', 'Open') : tr('Devolver a su sitio', 'Put it back'), 'small', async () => { if (await ask('/place', {force: true})) settle(); }) : null));
       list.append(one);
     });
     if (items.length) aside.append(list);
     const foot = el('div', 'pt-pie');
-    if (mode !== 'todo' && from === 'mode') foot.append(button(tr('Como sin modo', 'As without a mode'), 'h-btn', () => put(m, null)));
-    if (from === 'now' && active()) foot.append(button(tr('Guardar en este modo', 'Save in this mode'), 'h-btn', () => put(m, items)), button(tr('Volver a lo guardado', 'Back to what is saved'), 'h-btn h-btn-0', () => put(m, view.scenes[mode]?.[m.id] || (mode === 'todo' ? [] : null))));
+    if (mode !== 'todo' && from === 'mode') foot.append(button(tr('Como sin modo', 'As without a mode'), 'small', () => put(m, null)));
+    if (from === 'now' && active()) foot.append(button(tr('Guardar en este modo', 'Save in this mode'), 'small', () => put(m, items)), button(tr('Volver a lo guardado', 'Back to what is saved'), 'ghost small', () => put(m, view.scenes[mode]?.[m.id] || (mode === 'todo' ? [] : null))));
     if (foot.children.length) aside.append(foot);
     if (mode !== 'todo' && from === 'base' && items.length) aside.append(el('p', 'pt-tenue', tr('Lo mismo que sin modo', 'The same as without a mode')));
     return aside;
@@ -316,19 +316,19 @@
 
   function options() {
     const s = view.settings, save = patch => ask('/settings', patch), wrap = el('section', 'pt-ajustes');
-    const row = (label, ...inputs) => { const d = el('div', 'h-dato'); d.append(el('span', '', label), node('span', 'pt-dos', inputs)); wrap.append(d); };
-    const field = (type, value, label, change, cls = '') => { const i = el('input', cls || 'h-campo'); i.type = type; if (type === 'checkbox') i.checked = value; else i.value = value; i.setAttribute('aria-label', label); i.dataset.pt = 'set-' + label; i.onchange = () => change(type === 'checkbox' ? i.checked : type === 'number' ? Number(i.value) : i.value); return i; };
-    const flag = (label, value, change) => row(label, field('checkbox', value, label, change, 'h-int'));
+    const row = (label, ...inputs) => { const d = el('div', 'pg-field'); d.append(el('span', '', label), node('span', 'pt-dos', inputs)); wrap.append(d); };
+    const field = (type, value, label, change, cls = '') => { const i = el('input', cls || ''); i.type = type; if (type === 'checkbox') i.checked = value; else i.value = value; i.setAttribute('aria-label', label); i.dataset.pt = 'set-' + label; i.onchange = () => change(type === 'checkbox' ? i.checked : type === 'number' ? Number(i.value) : i.value); return i; };
+    const flag = (label, value, change) => row(label, field('checkbox', value, label, change, ''));
     flag(tr('Colocar al encender', 'Place when the computer starts'), s.auto.start, v => save({auto: {start: v}}));
     flag(tr('Colocar al cambiar de modo', 'Place when the mode changes'), s.auto.mode, v => save({auto: {mode: v}}));
     flag(tr('Devolver las ventanas cuando vuelve un monitor', 'Bring the windows back with their monitor'), s.auto.plug, v => save({auto: {plug: v}}));
     flag(tr('Atenuar de noche', 'Dim at night'), s.night.on, v => save({night: {on: v}}));
     row(tr('Noche', 'Night'), field('time', s.night.start, tr('Desde', 'From'), v => save({night: {start: v}})), field('time', s.night.end, tr('Hasta', 'To'), v => save({night: {end: v}})));
-    const light = field('range', Math.round(s.night.level * 100), tr('Luz de noche', 'Light at night'), v => save({night: {level: v / 100}}), 'h-des'); light.min = 10; light.max = 100; light.step = 5; light.value = Math.round(s.night.level * 100); row(tr('Luz de noche', 'Light at night'), light);
+    const light = field('range', Math.round(s.night.level * 100), tr('Luz de noche', 'Light at night'), v => save({night: {level: v / 100}}), ''); light.min = 10; light.max = 100; light.step = 5; light.value = Math.round(s.night.level * 100); row(tr('Luz de noche', 'Light at night'), light);
     row(tr('De noche y sin nadie, apagar a los (min)', 'At night with nobody, off after (min)'), field('number', s.night.off_after_min, tr('Minutos para apagar', 'Minutes to off'), v => save({night: {off_after_min: v}})));
     row(tr('De día y sin nadie, atenuar a los (min)', 'By day with nobody, dim after (min)'), field('number', s.away.after_min, tr('Minutos para atenuar', 'Minutes to dim'), v => save({away: {after_min: v}})));
     for (const [key, es, en] of [['place', 'Teclas para colocar', 'Keys to place'], ['undo', 'Teclas para deshacer', 'Keys to undo'], ['dark', 'Teclas para apagar las vistas', 'Keys to turn the views off']]) {
-      const i = field('text', s.shortcuts[key], tr(es, en), () => {}, 'h-campo pt-tecla'); i.onchange = null; i.placeholder = tr('Ninguna', 'None');
+      const i = field('text', s.shortcuts[key], tr(es, en), () => {}, 'pt-tecla'); i.onchange = null; i.placeholder = tr('Ninguna', 'None');
       i.onkeydown = event => {                      // it is taken by pressing it
         if (event.key === 'Tab') return; event.preventDefault();
         if (event.key === 'Backspace' || event.key === 'Delete') { i.value = ''; save({shortcuts: {[key]: ''}}); return; }

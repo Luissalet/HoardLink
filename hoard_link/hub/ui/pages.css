@@ -70,3 +70,10 @@
 .tab-body .hub-empty:has(button) { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
 .pg-alone { max-width: 860px; margin: 16px auto; }
 @media (max-width: 600px) { .pg-alone { margin: 8px; } }
+.pg-svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
+.pg-menu { position: absolute; z-index: 30; display: grid; gap: 4px; padding: 8px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); box-shadow: var(--hoard-shadow); }
+.pg-veil { position: fixed; inset: 0; z-index: 40; background: rgba(0, 0, 0, .6); }
+.pg-sheet { position: fixed; z-index: 41; inset: 0; margin: auto; width: min(560px, calc(100vw - 24px)); height: fit-content; max-height: calc(100dvh - 24px); overflow: auto; display: grid; gap: 12px; padding: 16px; border: 1px solid var(--line); border-radius: 14px; background: var(--card); color: var(--text); }
+.pg-bar { display: block; height: 6px; border-radius: 999px; overflow: hidden; background: linear-gradient(var(--accent), var(--accent)) 0 / calc(var(--v, 0) * 100%) 100% no-repeat var(--hoard-elevated); }
+.pg-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+.pg-menu hr { width: 100%; height: 1px; margin: 4px 0; border: 0; background: var(--line); }

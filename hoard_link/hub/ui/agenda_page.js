@@ -67,7 +67,7 @@ function paint() {
   tools.replaceChildren(segment(tr('Vista', 'View'), [['list', tr('Lista', 'List')], ['week', tr('Semana', 'Week')], ['month', tr('Mes', 'Month')]], S.view, view => { S.view = view; try { localStorage.setItem('hub.agenda.view', view); } catch (_) { /* this visit */ } load(); }),
     named(button('‹', () => step(-1), 'ghost small'), tr('Antes', 'Before')), button(tr('Hoy', 'Today'), () => { S.day = ''; load(); }, 'ghost small'), named(button('›', () => step(1), 'ghost small'), tr('Después', 'After')),
     el('b', '', S.view === 'month' ? month[0].toUpperCase() + month.slice(1) : `${short(from)} – ${short(to)}`), el('span', 'spacer'),
-    button(tr('Calendarios y horario', 'Calendars and hours'), settings, 'ghost small'));
+    button(tr('Anuario', 'Yearbook'), () => { location.href = '/yearbook'; }, 'ghost small'), button(tr('Calendarios y horario', 'Calendars and hours'), settings, 'ghost small'));
   const quiet = S.errors.map(one => one.name || one.app || one.id).filter(Boolean);
   note.replaceChildren(...quiet.length ? [empty(tr('Sin respuesta de: ', 'No answer from: ') + quiet.join(', '))] : []);
   const days = new Map();
