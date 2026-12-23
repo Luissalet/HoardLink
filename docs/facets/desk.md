@@ -1,11 +1,14 @@
 # The Desk
 
-Facet `desk` (`hoard_link/hub/desk.py`, page in `hub/ui/desk*.js`). The Hub's front page shows the things of the person, not
+Facet `desk` (`hoard_link/hub/desk.py`, page in `hub/ui/desk*.js`). The things of the person, not
 the apps that keep them, and each thing knows what it can become. The things come from the `materials` facet and stay in
 their apps; the Desk keeps only what the person decides about them (projects, what goes in each, what stays off the page)
 and one line every time a thing changes. All of it lives in `<data>/desk.db` and works with every app stopped.
 
-## The page (`#mesa`)
+## The page
+
+The Hub has no page of its own for the Desk today: `#mesa` leads to Home, its files (`hub/ui/desk*.js`) are kept out of the page, and
+the things are found in Search. The routes and tools below work, and this is what the page did with them.
 
 | Part | What it does |
 |---|---|

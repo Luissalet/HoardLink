@@ -6,7 +6,7 @@ not start. It is not a backup system ([backup](backup.md)): there is one photo, 
 
 `hub/rollback.py` (the photo and the change), `rollback_files.py` (copies and renames), `rollback_apps.py` (versions, packages,
 stopping and starting), `rollback_lost.py` (what is on one side only), `rollback_remote.py` (apps of a Spark), `yesterday.py`
-(the Hub's part), `ui/yesterday.js`.
+(the Hub's part), `ui/yesterday_page.js` (System, **Earlier version**).
 
 ## Taking it
 
@@ -41,9 +41,9 @@ and sets aside what was done on yesterday's.
 
 ## An app that does not start
 
-Three failures in a row with a version newer than the photo put it back, once, and the front page says it with the error. Only the
+Three failures in a row with a version newer than the photo put it back, once, and the page says it with the error. Only the
 code goes back when the tables have the shape they had. An app that already worked for ten minutes with its new version is not
-put back without asking: the front page offers it. A Spark's service that keeps falling after a deployment goes back the same way, and the
+put back without asking: the page offers it. A Spark's service that keeps falling after a deployment goes back the same way, and the
 Hub itself does it from its watchdog.
 
 ## Routes and tools

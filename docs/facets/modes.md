@@ -1,11 +1,11 @@
 # Modes (facet `modes`)
 
-A mode is one name for what the front page shows, which apps are ready or asleep, which model servers run on the GPUs,
+A mode is one name for which apps are ready or asleep, which model servers run on the GPUs,
 the sphere and who may interrupt. The Hub brings four, all editable: **Todo** (none), **Escribir** (Writer alone),
 **Taller** (the workshop apps and ComfyUI) and **Trabajo** (the work sphere). Module `hoard_link/hub/modes.py`, page
-`ui/modes.js` (the selector in the header, its editor, the commands of Ctrl K), store `<data>/modes.json`.
+Automation, **Modes** (`#hub/modes`, `ui/modes_page.js`), store `<data>/modes.json`.
 
-`home.blocks` are the pieces of the Desk that show with the things: `back` (since you left), `resume` (where you left it), `news`
+`home` is kept with the mode and Home does not change with it. `home.blocks` were the pieces of the [Desk](desk.md): `back` (since you left), `resume` (where you left it), `news`
 (what can be done now), `night`, `suggestion` and `time` (the timeline); an empty list is everything. System → State does not
 change with the mode.
 

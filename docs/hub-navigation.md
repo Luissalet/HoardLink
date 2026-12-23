@@ -1,30 +1,27 @@
 # Navegación del Hub
 
-El Hub enseña primero las cosas de la persona. Las secciones van arriba, lo de cada sección en la columna de la izquierda y el estado de la máquina, pequeño, abajo.
+Las secciones están en la columna de la izquierda y las páginas de cada una, en pestañas bajo su título.
 
 ## Secciones
 
 | Sección | Contenido |
 | --- | --- |
-| Mesa (`#mesa`) | La portada: las cosas de todas las apps en baldas o en lista, lo de esta noche, lo que vence, dónde lo dejaste, en qué se puede convertir cada una y cómo estaba otro día. [docs/facets/desk.md](facets/desk.md). |
-| Agenda (`#hub/today`) | Calendario por día, semana, mes o lista. |
-| Mapa (`#map`) | La familia como una casa, encendida donde se está haciendo algo. |
-| Órdenes (`#orders`) | Encargar algo, seguir sus piezas y decidir lo que espera respuesta. |
-| Ágora (`#hub/projects`) | Espacios de trabajo, tareas, conversaciones y decisiones de cada proyecto. |
-| Avisos (`#hub/pending_decisions`) | Por decidir (todo lo que espera tu respuesta, de cualquier app, con las entregas del Ágora debajo), Resumen, Cambios de los agentes, Correo, Chats, Compras, Todos los avisos, Buscar, Relaciones y enlaces. Su número es el de lo que espera. |
-| Apps (`#hub/apps`) | Catálogo por categorías, búsqueda, estado y Gestionar; grupos de arranque y restaurado; Qué puedo hacer; Apps en reposo. |
-| Automatizar (`#hub/shortcuts`) | Atajos, En marcha (los encargos entre apps y los trabajos de cada una); a tu manera, Lo que conservas y Prosa. Las reglas y las programaciones, una a una, se abren desde el final de la lista de Atajos (`#hub/rules`, `#hub/jobs`). |
-| Sistema (`#hub/home`) | Estado (lo primero de lo que falla, y debajo todas las apps, los motores y la gráfica), Averías (todo lo que va mal), Modelo, Sparks, Viaje, Pantallas, Servicios, Web, Navegador y Copias; memoria (central, Cerebro); agentes (Capacidades, Skills, Permisos, Quién llama a quién, Eventos), código (Repositorios, y desde su pie qué versión de su página sirve cada app, `#hub/compiled_ui`; Integraciones) y Ajustes. |
+| Inicio (`#hub/home`) | Los encargos entre apps en marcha, lo que necesita atención, las novedades y la frescura de la memoria, dónde lo dejaste, las aplicaciones y la actividad del día. |
+| Tus decisiones pendientes (`#hub/pending_decisions`) | **Cambios propuestos** de todas las apps, por decidir y decididos, y **Otras cosas que esperan respuesta**; después, las entregas de los proyectos. Su número suma todo lo que espera. |
+| Órdenes (`#orders`) | Encargar algo, seguir sus piezas y decidir. **Encargos a las apps** (`#hub/app_orders`): una frase que se reparte en piezas de varias apps. |
+| Proyectos (`#hub/projects`) | Espacios de trabajo, tareas, conversaciones y decisiones de cada proyecto. |
+| Bandeja (`#hub/notify`) | Avisos, Resumen (`#hub/summaries`), Correo, Chats, Agenda (`#hub/today`), Capturar (`#hub/capture`), Cambios (`#hub/changes`), Relaciones y Buscar (`#hub/search`). |
+| Aplicaciones (`#hub/apps`) | Catálogo por categorías, búsqueda, estado y gestión, y grupos de arranque. |
+| Automatización (`#hub/automation`) | Trabajos, Reglas, Atajos (`#hub/shortcuts`), Qué se puede hacer (`#hub/can`), Modos (`#hub/modes`), En marcha, Encargos entre apps, Lo que conservas (`#hub/taste`), Textos y voces (`#hub/prose`) y Compras. |
+| Sistema (`#hub/resources`) | Estado y conexiones, Servicios, Memoria central, Capacidades, Skills, Actividad de agentes, Código y repositorios, Interfaces compiladas, Integraciones, Eventos, Quién llama a quién, Qué está pasando (`#hub/map`), Averías (`#hub/faults`), Modelo (`#hub/model`), Memoria de las apps (`#hub/app_host`), Copias, Versión anterior (`#hub/yesterday`), Diagnóstico, Web, Pantallas (`#hub/screens`), Sparks y Viaje. |
 
-Ctrl K llega a todas las páginas. Una faceta nueva con pestaña y sin sitio asignado sale al final de Sistema. Las acciones de cada página van a la derecha de su título. La esfera, el modo, capturar, preguntar a Faustus, el tema, el idioma y los ajustes están arriba a la derecha.
+El anuario (`/yearbook`) se abre desde la Agenda, y `/capture` es la página de capturar para el móvil y para `Ctrl+Alt+G`. Ctrl K llega a todas las páginas. Una faceta nueva con pestaña y sin sitio asignado sale al final de Sistema.
 
-En el móvil las secciones van abajo (Mesa, Agenda, Avisos, Ágora y Más), las páginas de cada una en una tira bajo su título (en Sistema, que tiene muchas, en una sola lista) y las tablas dejan solo lo que se decide.
+Las direcciones `#mesa`, `#agenda`, `#map`, `#capture` y `#hub/apps?version=<app>` llevan a la página de hoy: Inicio, Agenda, Qué está pasando, Capturar y Versión anterior.
 
-Todas las direcciones de antes siguen valiendo: `#hub/resources` es la mitad de abajo de Estado, `#hub/flows` los encargos solos, `#hub/audit` abre la revisión dentro de Averías y `#hub/communication` lleva a Por decidir. Las pantallas anteriores se cargan la primera vez que se abre una, así que la Mesa no espera por ellas.
+## Inicio
 
-## Sistema → Estado
-
-Cinco tarjetas (faceta `today_home`, `GET /api/today/home`): **Necesita atención** (avisos de la memoria central, apps que el restaurado no pudo levantar y apps de «mantener vivas» caídas), **Novedades en la memoria** (lo que la memoria central ha registrado en el periodo elegido, **24 h** o **7 días**, por app y con los recuentos de la propia memoria; cada elemento dice si es nuevo o ha cambiado y hace cuánto, y se resuelve con «Abrir por URI»; mientras la memoria no ofrezca su herramienta de recientes, la tarjeta lo dice), **Frescura de la memoria** (último refresco correcto de cada fuente y cuáles van atrasadas, y debajo la última escritura de cada aplicación en la memoria, marcando las que tienen la importación atrasada o fallida), **Aplicaciones** (en marcha, paradas y en otra máquina, con accesos a las más usadas) y **Actividad en 24 h** (recuentos de tipos de evento por app, sin contenido). Cada tarjeta muestra su propio estado (cargando, vacío o no disponible) y falla sola. Todo se usa con teclado: los elementos son enlaces o botones; abrir algo de una app parada pide confirmación en la propia fila (Escape cancela). Se refresca sola cada 60 s mientras está visible. El periodo de las novedades se elige en la propia tarjeta y se recuerda en este navegador. Justo después de arrancar el Hub, mientras se comprueban la memoria central y las aplicaciones, «Necesita atención» muestra lo que ya sabe (restaurado y «mantener vivas») y avisa de que los avisos de la memoria llegan en unos segundos, en lugar de quedarse sin datos; «Frescura» ya no espera a esa comprobación.
+Las tarjetas (faceta `today_home`, `GET /api/today/home`): **Necesita atención** (avisos de la memoria central, apps que el restaurado no pudo levantar y apps de «mantener vivas» caídas), **Novedades en la memoria** (lo que la memoria central ha registrado en el periodo elegido, **24 h** o **7 días**, por app y con los recuentos de la propia memoria; cada elemento dice si es nuevo o ha cambiado y hace cuánto, y se resuelve con «Abrir por URI»; mientras la memoria no ofrezca su herramienta de recientes, la tarjeta lo dice), **Frescura de la memoria** (último refresco correcto de cada fuente y cuáles van atrasadas, y debajo la última escritura de cada aplicación en la memoria, marcando las que tienen la importación atrasada o fallida), **Aplicaciones** (en marcha, paradas y en otra máquina, con accesos a las más usadas) y **Actividad en 24 h** (recuentos de tipos de evento por app, sin contenido). Cada tarjeta muestra su propio estado (cargando, vacío o no disponible) y falla sola. Todo se usa con teclado: los elementos son enlaces o botones; abrir algo de una app parada pide confirmación en la propia fila (Escape cancela). Se refresca sola cada 60 s mientras está visible. El periodo de las novedades se elige en la propia tarjeta y se recuerda en este navegador. Justo después de arrancar el Hub, mientras se comprueban la memoria central y las aplicaciones, «Necesita atención» muestra lo que ya sabe (restaurado y «mantener vivas») y avisa de que los avisos de la memoria llegan en unos segundos, en lugar de quedarse sin datos; «Frescura» ya no espera a esa comprobación.
 
 En Aplicaciones, las categorías son Crear y escribir, Organizar y consultar, Analizar, Vida cotidiana, Equipo y modelos y Otras herramientas. Las entradas conocidas tienen descripciones ES/EN y sinónimos de búsqueda en español: «recetas» o «escribir una novela» ayudan a encontrar herramientas sin recordar su nombre. No es búsqueda semántica ni un inventario auditado de todas las capacidades. Los manifiestos desconocidos siguen visibles, con su propósito/nombre y capacidades reales como fallback. Las descripciones conocidas reflejan el producto: Dorian trata contexto personal y reflexiones con sus fuentes; Pygmalion prepara datasets y desarrolla/evalúa modelos; Atlas organiza archivos y carpetas compartidos de proyectos; Vitruvius trabaja con software, diseño y código; Galton evalúa modelos desde el estudio de Pygmalion. Estas etiquetas no incorporan nuevas capacidades. Si una aplicación no puede iniciarse, se explica si falta configuración de inicio o si la actual no permite arrancar y se dirige a **Gestionar → Detalles**, donde se conserva el motivo técnico original.
 
@@ -124,10 +121,10 @@ La búsqueda global combina destinos locales de aplicaciones/proyectos/herramien
 
 ## Rutas e interfaces
 
-- `#hub/home`, `#hub/projects`, `#hub/apps`: páginas principales (`#hub/home` es Estado).
+- `#hub/home`, `#hub/projects`, `#hub/apps`: páginas principales (`#hub/home` es Inicio).
 - `?space_id=<id>#hub/project`: resumen de un proyecto.
 - `?space_id=<id>#hub/agora`: tablero, tareas y conversaciones del mismo proyecto.
-- `#hub/automation`, `#hub/help`, `#hub/today`: intención de automatización, ayuda/ajustes y agenda. La agenda es una página propia, como la Mesa: `#hub/today?d=2026-12-24&v=week&i=<id>` abre un día, una vista (`day`, `week`, `month`, `list`) y una cosa elegida; `&new=<frase>` abre la frase ya escrita.
+- `#hub/automation`, `#hub/help`, `#hub/today`: intención de automatización, ayuda/ajustes y agenda. La agenda se abre en un día y una vista: `#hub/today?d=2026-12-24&v=week&i=<id>` (`week`, `month`, `list`), con una cosa elegida; `&new=<frase>` abre la frase ya escrita.
 - `#hub/<herramienta>`: herramienta compartida, por ejemplo `events` o `resources`.
 - `?space_id=<id>#agora-<hilo>`: enlace histórico a una conversación, conservado.
 - `?space_id=<id>#agora`: enlace histórico a un tablero, conservado.

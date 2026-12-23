@@ -24,7 +24,8 @@ Nothing is kept here. Each row belongs to its owner and is answered through the 
 - `id` is steady. `at` and `expires` are epochs. `n` is how many decisions the row holds. `open` is a `hoard://` address or a page of the Hub.
 - `kind`: `question`, `conversion`, `notice`, `night`, `piece`, `proposal`, `shortcut`, `offer`, `gate`, `capture`, `suggestion`.
 - A row with no `actions` is decided in its own page (`open`).
-- On the Hub's page they are all under **Avisos**, «Por decidir» (`#hub/pending_decisions`), with the Agora's deliveries below.
+- On the Hub's page they are all under **Your pending decisions** (`#hub/pending_decisions`): the proposals with their changes, then the rest, then the Agora's
+  deliveries.
 - `sources` says how each part of the Hub answered: `ok`, `late` (still at it: its last word counts) or `error`.
 
 ## Answering

@@ -5,8 +5,9 @@ and what one app asks another runs along the walls. In the middle, Faustus, the 
 the machines. It answers, at a glance: what is going on now, who has the model, why something has not come out and where a thing
 came from. Nothing moves when nothing happens.
 
-- In the Hub: section **Map** (`#map`, `#map?app=<id>`). On its own page: `/map` (`?app=`, `?uri=hoard://…`, `?at=<epoch>`).
-- On a monitor all day: `/map?screen=1` or the full screen button (large text; the buttons come back when the mouse moves), and the
+- In the Hub: System, **What is going on** (`#hub/map`, `ui/map_page.js`): now, the model and the machines, the apps, who asks what of whom,
+  and what was happening at any hour. `#map` and `/map` lead there.
+- On a monitor all day: `/map?screen=1` (the house, in large text; the buttons come back when the mouse moves), and the
   ambient view `ui/ambient/mapa.js` of [screens](screens.md), which uses no GPU.
 
 ## Files

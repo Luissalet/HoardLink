@@ -14,37 +14,37 @@ Hoard Hub es el centro de la familia de aplicaciones locales Hoard: reúne tus c
 
 ## Qué hace Hoard Hub
 
-**La Mesa y lo que espera**
-- La portada son tus cosas, no las apps: baldas por proyecto o por día con el aspecto de cada cosa, o una lista, también con las apps paradas. Cada una dice de dónde viene, qué ha salido de ella, si se ha quedado atrás y en qué se puede convertir. La barra de días enseña la Mesa como estaba y recupera una cosa sin pisar lo que hay ([la Mesa](docs/facets/desk.md)).
-- Una sola lista con todo lo que espera tu decisión. Los agentes trabajan sobre los datos reales sin tocarlos: lo que cambian queda aparte hasta que conservas o descartas cada cambio en su sitio ([propuestas](docs/commons/proposals.md)).
-- Desde que te fuiste: qué ha llegado, qué se hizo solo, qué vence y por dónde ibas en cada cosa, por asuntos ([volver](docs/commons/coming-back.md)).
-- Cambios: lo que los agentes han hecho en tus cosas, con el antes y el después. Se deshace un sitio, un cambio o todo, con vista previa ([deshacer](docs/commons/undo.md)).
+**Inicio y lo que espera**
+- Inicio enseña los encargos en marcha, lo que necesita atención, dónde lo dejaste y las apps, a un toque.
+- **Tus decisiones pendientes** reúne los cambios propuestos en todas las apps: en qué cosa y de qué app, qué había y qué habría, y por qué. Se conservan o se descartan uno a uno o todos, se puede retocar uno antes de conservarlo, deshacer lo decidido y abrir la cosa en su app. Lo que se crearía se ve entero antes ([propuestas](docs/commons/proposals.md)). Debajo, las preguntas, avisos y piezas que esperan respuesta ([lo que espera](docs/commons/waiting.md)).
+- Los agentes pueden preguntar qué ha llegado desde que te fuiste, qué vence y por dónde ibas en cada cosa, por asuntos ([volver](docs/commons/coming-back.md)).
+- Bandeja, Cambios: lo que los agentes han hecho en tus cosas, por cosa, por trabajo o por agente, con el antes y el después. Se deshace un sitio, un cambio o todo desde una hora, con vista previa, y se puede rehacer ([deshacer](docs/commons/undo.md)).
 - Lo que conservas y descartas enseña a los agentes: preferencias concretas, con sus casos, que puedes corregir, pausar o borrar ([gusto](docs/commons/taste.md)).
-- Solo interrumpe lo que caduca; lo demás va a dos resúmenes al día, con reglas que se editan ([resúmenes](docs/facets/summaries.md)).
+- Solo interrumpe lo que caduca; lo demás va a dos resúmenes al día, en Bandeja, Resumen, con reglas que se editan ([resúmenes](docs/facets/summaries.md)).
 
 **Encontrar, convertir y encargar**
-- Encontrar cualquier cosa con unas palabras, como salgan: fechas, personas, tipos y erratas incluidas. Un índice de palabras y de sentido; el sentido pide instalar un modelo pequeño que corre en el procesador ([encontrar](docs/facets/find.md)). La página Buscar añade filtros, facetas y la búsqueda en la memoria central ([buscar](docs/facets/search.md)).
+- Encontrar cualquier cosa con unas palabras, como salgan: fechas, personas, tipos y erratas incluidas. Un índice de palabras y de sentido; el sentido pide instalar un modelo pequeño que corre en el procesador ([encontrar](docs/facets/find.md)). La página Buscar enseña las cosas de tus apps, también de las paradas, y debajo filtros, facetas y la memoria central ([buscar](docs/facets/search.md)).
 - Cada app declara qué materiales acepta y entrega, y el Hub calcula cómo ir de una cosa a otra en uno a tres pasos, arranca lo que haga falta, sigue tras un corte y recuerda el origen ([materiales](docs/commons/materials.es.md)).
-- Encargar: una frase se convierte en un plan de piezas que se hace solo; «así no: más vieja», u otra vista o altura, rehace solo lo que toca ([órdenes](docs/commons/orders.md)).
-- Qué puedo hacer: escribe «quiero imprimir el mapa de mi novela» y sale cómo, con tu mapa ya puesto ([docs/commons/can.md](docs/commons/can.md)).
-- Una puerta para lo que llega: suelta, pega, comparte desde el móvil o di algo, y el Hub propone dónde va, con sus datos. Un toque lo lleva y otro lo trae ([capturar](docs/commons/capture.md)).
+- Órdenes, Encargos a las apps: una frase se convierte en un plan de piezas que se hace solo; «así no: más vieja», u otra vista o altura, rehace solo lo que toca ([órdenes](docs/commons/orders.md)).
+- Automatización, Qué se puede hacer: escribe «quiero imprimir el mapa de mi novela» y sale cómo, con tu mapa ya puesto ([docs/commons/can.md](docs/commons/can.md)).
+- Una puerta para lo que llega: suelta, pega, comparte desde el móvil o di algo, y el Hub propone dónde va, con sus datos. Un toque lo lleva y otro lo trae. Está en Bandeja, Capturar, y en `/capture` en el móvil ([capturar](docs/commons/capture.md)).
 - Comparar dos cosas o dos versiones de una: textos, documentos, tablas, imágenes, presentaciones, audio, vídeo y piezas 3D ([comparar](docs/commons/compare.md)).
 - Un mundo: un personaje, un lugar o un objeto de Writer es el mismo en todas las apps, con sus rasgos en cada capítulo, y el Hub dice qué retrato o voz se ha quedado viejo ([mundo](docs/commons/world.md)).
 - Incrustar una tabla, una pieza o un pasaje de una app en un documento de otra, sin copiarlo ([incrustar](docs/commons/embeds.md)).
 
 **Automatizar**
 - Atajos: cuando pasa algo, a una hora o con un botón, haz esto con estas cosas. Se escriben en una frase o se montan tocando, y se prueban con el pasado ([atajos](docs/commons/shortcuts.md)). Reglas y trabajos programados están en la misma lista.
-- El turno de noche de Faustus deja aquí sus piezas, y cualquier cosa se puede dejar para esta noche ([noche](docs/facets/night.md)).
+- El turno de noche de Faustus deja sus preguntas y sus piezas entre tus decisiones pendientes ([noche](docs/facets/night.md)).
 - Encargos entre apps que siguen tras una caída sin escribir dos veces ([encargos](docs/facets/flows.md)), y llamadas que se paran solas cuando no pueden funcionar ([paradas](docs/commons/stalled.md)).
-- Modos (Todo, Escribir, Taller, Trabajo y los tuyos): qué enseña la portada, qué apps están preparadas y quién puede interrumpir ([modos](docs/facets/modes.md)).
-- Prosa: señala lo que hace que un texto parezca de una máquina, lo reescribe con el modelo de la familia y guarda la voz de quien escribe ([prosa](docs/facets/prose.md)).
+- Modos (Todo, Escribir, Taller, Trabajo y los tuyos): qué apps y modelos están preparados y quién puede interrumpir ([modos](docs/facets/modes.md)).
+- Textos y voces: señala lo que hace que un texto parezca de una máquina, lo reescribe con el modelo de la familia y guarda la voz de quien escribe ([prosa](docs/facets/prose.md)).
 
 **Ver y contar**
-- Mapa: la familia como una casa de noche, con cada app encendida cuando trabaja, quién tiene el modelo y qué falla ([mapa vivo](docs/facets/live-map.md)).
+- Sistema, Qué está pasando: qué app trabaja ahora, quién tiene el modelo, cómo están las máquinas, quién pide qué a quién y qué pasaba a cualquier hora ([mapa vivo](docs/facets/live-map.md)).
 - Pantallas: qué se ve en cada monitor en cada modo ([pantallas](docs/facets/screens.md)).
-- Agenda con las fechas de todas las apps: mover un plazo lo cambia en su app; el móvil se puede suscribir a ella, y en su página se lee y se cambia también sin conexión ([agenda](docs/facets/agenda.md)).
-- El anuario: un año, un mes o un proyecto contado con tus cosas, en pantalla y en PDF ([anuario](docs/YEARBOOK.md)).
-- Miniapps que Faustus hace con una frase, en su ventana y en la Mesa ([miniapps](docs/facets/miniapps.md)), y una lista común para escuchar ([escuchar](docs/facets/listen.md)).
+- Bandeja, Agenda: las fechas de todas las apps en lista, semana o mes. Se apunta con una frase, busca ratos libres y trae calendarios; mover un plazo lo cambia en su app; el móvil se puede suscribir a ella ([agenda](docs/facets/agenda.md)).
+- El anuario: un año, un mes o un proyecto contado con tus cosas, en pantalla y en PDF, desde la agenda ([anuario](docs/YEARBOOK.md)).
+- Miniapps que Faustus hace con una frase, en su ventana ([miniapps](docs/facets/miniapps.md)), y una lista común para escuchar ([escuchar](docs/facets/listen.md)).
 
 **En todas las apps**
 - Espacio da un vistazo a lo seleccionado, Ctrl K hace algo con ello y la bandeja del borde lleva cosas de una app a otra ([gestos](docs/commons/gestures.md)). Con Ctrl K pulsado se habla ([hablar](docs/commons/talk.md)).
@@ -61,7 +61,7 @@ Hoard Hub es el centro de la familia de aplicaciones locales Hoard: reúne tus c
 **Las aplicaciones**
 - Abrir, arrancar, parar y reiniciar apps, perfiles que arrancan varias cosas a la vez, y las apps que tenías en marcha de vuelta al iniciar. Una parada tuya se respeta.
 - El anfitrión carga una app al usarla y la saca de la memoria cuando lleva un rato sin uso ([alojar apps](docs/commons/hosting.md)). Un vigilante vuelve a levantar el Hub si se cae.
-- La versión de ayer: una foto de cada app antes de una actualización grande, para volver a ella con sus datos y deshacerlo después ([versión de ayer](docs/facets/yesterday.md)).
+- Sistema, Versión anterior: una foto de cada app antes de una actualización grande, para volver a ella con sus datos y deshacerlo después ([versión de ayer](docs/facets/yesterday.md)).
 - Copias deduplicadas con comprobación y restauración ([copias](docs/BACKUPS.md)), estado de los repositorios y comprobación de enlaces ([enlaces](docs/link-check.md)).
 - Correo, chats, compras, esferas con sus cuentas y horas de silencio, y servicios comunes de las apps ([la familia](docs/FAMILY.md)).
 - El detalle de arranques, paradas, permisos, traslados y relés está en [operación](docs/OPERATIONS.es.md).
@@ -77,7 +77,7 @@ Hoard Hub es el centro de la familia de aplicaciones locales Hoard: reúne tus c
 - Órdenes de producción partidas en trabajos, con piezas que tienen revisión y procedencia, comprobaciones, defectos y puertas donde solo decide la persona.
 - Una consola nativa (también en `/agora/`) lanza sesiones de trabajo de cada proveedor. Referencia: [Ágora](docs/AGORA.md), [órdenes](docs/ORDERS.md), [integración](docs/INTEGRATION.md).
 
-Límites: sin generación de música por sondeo ni progreso por websocket en ComfyUI, y `tts` necesita Faustus, Boltagon o un comando configurado. La extensión y el complemento se instalan a mano la primera vez. Una app que no declara materiales no sale en la Mesa.
+Límites: sin generación de música por sondeo ni progreso por websocket en ComfyUI, y `tts` necesita Faustus, Boltagon o un comando configurado. La extensión y el complemento se instalan a mano la primera vez. Una app que no declara materiales no sale entre tus cosas en Buscar.
 
 ## Qué hace Hoard Link
 

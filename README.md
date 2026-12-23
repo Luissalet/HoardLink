@@ -14,37 +14,37 @@ Hoard Hub is the centre of the Hoard family of local apps: it gathers your thing
 
 ## What Hoard Hub does
 
-**The Desk and what waits**
-- The front page is your things, not the apps: shelves by project or by day with the look of each thing, or a list, also with the apps stopped. Each one says where it comes from, what came out of it, whether it has gone stale and what it can become. The bar of days shows the Desk as it was and brings a thing back without touching what is there ([the Desk](docs/facets/desk.md)).
-- One list with everything that waits for your decision. Agents work on the real data without touching it: what they change is kept apart until you keep or discard each change in its place ([proposals](docs/commons/proposals.md)).
-- Since you left: what arrived, what was done on its own, what is due and where you were in each thing, by matter ([coming back](docs/commons/coming-back.md)).
-- Changes: what agents have done in your things, with the before and after. Undo one place, one change or everything, with a preview ([undo](docs/commons/undo.md)).
+**Home and what waits**
+- Home shows the errands under way, what needs attention, where you left it and the apps, one press away.
+- **Your pending decisions** gathers the changes proposed in every app: which thing and which app, what was there and what would be there, and why. Keep or discard them one by one or all together, change one before keeping it, undo what was decided and open the thing in its app. What would be created is shown whole first ([proposals](docs/commons/proposals.md)). Below, the questions, notices and pieces that wait for an answer ([what waits](docs/commons/waiting.md)).
+- Agents can ask what arrived since you left, what is due and where you were in each thing, by matter ([coming back](docs/commons/coming-back.md)).
+- Inbox, Changes: what agents have done in your things, by thing, by job or by agent, with the before and after. Undo one place, one change or everything since an hour, with a preview, and do it again ([undo](docs/commons/undo.md)).
 - What you keep and discard teaches the agents: concrete preferences, with their cases, that you can correct, pause or delete ([taste](docs/commons/taste.md)).
-- Only what expires interrupts; the rest goes into two summaries a day, with rules you can edit ([summaries](docs/facets/summaries.md)).
+- Only what expires interrupts; the rest goes into two summaries a day, in Inbox, Summary, with rules you can edit ([summaries](docs/facets/summaries.md)).
 
 **Find, convert and have it done**
-- Find anything with some words, however they come out: dates, people, kinds and slips included. One index of words and of meaning; meaning needs a small model that runs on the processor ([find](docs/facets/find.md)). The Search page adds filters, facets and the central memory ([search](docs/facets/search.md)).
+- Find anything with some words, however they come out: dates, people, kinds and slips included. One index of words and of meaning; meaning needs a small model that runs on the processor ([find](docs/facets/find.md)). The Search page shows the things of your apps, also of a stopped one, and below them filters, facets and the central memory ([search](docs/facets/search.md)).
 - Every app declares which materials it accepts and delivers, and the Hub works out how to go from one thing to another in one to three steps, starts what is needed, goes on after a cut and remembers the origin ([materials](docs/commons/materials.md)).
-- Have it done: a sentence becomes a plan of pieces that makes itself; “not like that: older”, or another view or height, makes again only what it touches ([orders](docs/commons/orders.md)).
-- What I can do: write “I want to print the map of my novel” and see how, with your map already in place ([docs/commons/can.md](docs/commons/can.md)).
-- One door for what arrives: drop, paste, share from the phone or say something, and the Hub proposes where it goes, with its details. One press takes it there and another brings it back ([capture](docs/commons/capture.md)).
+- Orders, Orders to the apps: a sentence becomes a plan of pieces that makes itself; “not like that: older”, or another view or height, makes again only what it touches ([orders](docs/commons/orders.md)).
+- Automation, What can be done: write “I want to print the map of my novel” and see how, with your map already in place ([docs/commons/can.md](docs/commons/can.md)).
+- One door for what arrives: drop, paste, share from the phone or say something, and the Hub proposes where it goes, with its details. One press takes it there and another brings it back. It is in Inbox, Capture, and at `/capture` on the phone ([capture](docs/commons/capture.md)).
 - Compare two things or two versions of one: texts, documents, tables, pictures, presentations, audio, video and 3D pieces ([compare](docs/commons/compare.md)).
 - One world: a character, a place or an object of Writer is the same in every app, with its traits in each chapter, and the Hub says which portrait or voice has gone stale ([world](docs/commons/world.md)).
 - Embed a table, a model or a passage of one app in a document of another, without copying it ([embeds](docs/commons/embeds.md)).
 
 **Automate**
 - Shortcuts: when something happens, at a time or with a button, do this with these things. Write one as a sentence or build it by touching its parts, and try it against the past ([shortcuts](docs/commons/shortcuts.md)). Rules and scheduled jobs are in the same list.
-- Faustus's night turn leaves its pieces here, and anything can be left for tonight ([night](docs/facets/night.md)).
+- Faustus's night turn leaves its questions and pieces among your pending decisions ([night](docs/facets/night.md)).
 - Errands across apps that go on after a crash without writing twice ([errands](docs/facets/flows.md)), and calls that stop by themselves when they cannot work ([stalled](docs/commons/stalled.md)).
-- Modes (Everything, Writing, Workshop, Work and your own): what the front page shows, which apps are ready and who may interrupt ([modes](docs/facets/modes.md)).
-- Prose: points at what makes a text read as a machine's, rewrites it with the family's model and keeps the voice of whoever writes ([prose](docs/facets/prose.md)).
+- Modes (Everything, Writing, Workshop, Work and your own): which apps and models are ready and who may interrupt ([modes](docs/facets/modes.md)).
+- Texts and voices: points at what makes a text read as a machine's, rewrites it with the family's model and keeps the voice of whoever writes ([prose](docs/facets/prose.md)).
 
 **See and tell**
-- Map: the family as a house at night, with each app lit while it works, who has the model and what is failing ([live map](docs/facets/live-map.md)).
+- System, What is going on: which app is working now, who has the model, how the machines are, who asks what of whom and what was happening at any hour ([live map](docs/facets/live-map.md)).
 - Screens: what each monitor shows in each mode ([screens](docs/facets/screens.md)).
-- A calendar with the dates of every app: moving a deadline changes it in its app, a phone can subscribe to it, and there it is read and changed without a connection too ([calendar](docs/facets/agenda.md)).
-- The yearbook: a year, a month or a project told with your things, on screen and in PDF ([yearbook](docs/YEARBOOK.md)).
-- Mini apps Faustus makes from a sentence, in their own window and on the Desk ([mini apps](docs/facets/miniapps.md)), and one list to listen to ([listen](docs/facets/listen.md)).
+- Inbox, Agenda: the dates of every app in a list, a week or a month. Write one as a sentence, find free time or bring a calendar in; moving a deadline changes it in its app, a phone can subscribe to it ([calendar](docs/facets/agenda.md)).
+- The yearbook: a year, a month or a project told with your things, on screen and in PDF, from the calendar ([yearbook](docs/YEARBOOK.md)).
+- Mini apps Faustus makes from a sentence, in their own window ([mini apps](docs/facets/miniapps.md)), and one list to listen to ([listen](docs/facets/listen.md)).
 
 **In every app**
 - Space takes a look at what is selected, Ctrl K does something with it and the tray at the edge carries things from one app to another ([gestures](docs/commons/gestures.md)). Hold Ctrl K to talk ([talk](docs/commons/talk.md)).
@@ -61,7 +61,7 @@ Hoard Hub is the centre of the Hoard family of local apps: it gathers your thing
 **The apps**
 - Open, start, stop and restart apps, profiles that start several things at once, and the apps you had running back at startup. A stop of yours is respected.
 - The host loads an app when it is used and takes it out of memory after a while without use ([hosting](docs/commons/hosting.md)). A watchdog brings the Hub back if it falls.
-- Yesterday's version: a photo of every app before a big update, to go back to it with its data and undo that later ([yesterday](docs/facets/yesterday.md)).
+- System, Earlier version: a photo of every app before a big update, to go back to it with its data and undo that later ([yesterday](docs/facets/yesterday.md)).
 - Deduplicated backups with verification and restore ([backups](docs/BACKUPS.md)), the state of the repositories and link checks ([links](docs/link-check.md)).
 - Mail, chats, purchases, spheres with their accounts and quiet hours, and the shared services of the apps ([the family](docs/FAMILY.md)).
 - The detail of starts, stops, permissions, moves and relays is in [operation](docs/OPERATIONS.md).
@@ -77,7 +77,7 @@ Hoard Hub is the centre of the Hoard family of local apps: it gathers your thing
 - Production orders split into jobs, with pieces that have a revision and provenance, checks, defects and gates where only the person decides.
 - A native console (also at `/agora/`) launches work sessions of each provider. Reference: [Agora](docs/AGORA.md), [orders](docs/ORDERS.md), [integration](docs/INTEGRATION.md).
 
-Limits: no music generation through probing and no websocket progress for ComfyUI, and `tts` needs Faustus, Boltagon or a configured command. The extension and the add-on are installed by hand the first time. An app that declares no materials does not show on the Desk.
+Limits: no music generation through probing and no websocket progress for ComfyUI, and `tts` needs Faustus, Boltagon or a configured command. The extension and the add-on are installed by hand the first time. An app that declares no materials does not show among your things in Search.
 
 ## What Hoard Link does
 
