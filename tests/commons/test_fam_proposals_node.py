@@ -214,6 +214,15 @@ const tests = {
     assert.deepEqual(await state(p, pid), { 1: "kept", 2: "kept", 3: "pending" });
     await p.undo(pid, [1, 2]); assert.equal(app.slides()[1].notes, NOTES);
   },
+  async ignored() {
+    const app = demo("ignored"); const { p } = app; const store = { title: "Viaje", notes: "Llevar mapa", rating: 3, days: [{ id: "1", title: "Lunes" }] };
+    p.kind("trip", { load: () => structuredClone(store), apply: (ref, value) => { if (["title", "notes"].includes(ref.path)) store[ref.path] = value ?? null; } });
+    const keep = async (c) => { const out = await p.decide((await p.open("hoard://demo/trip/1", "Prueba", { changes: [c] })).id, { keep: "all" }); return [out.kept.length, ...out.failed.map((f) => f.code)]; };
+    assert.deepEqual(await keep({ path: "end_date", after: "2027-03-06" }), [0, "not_kept"]); assert.deepEqual(await keep({ path: "rating", after: 5 }), [0, "not_kept"]);
+    assert.deepEqual(await keep({ path: "rating", op: "delete" }), [0, "not_kept"]); assert.deepEqual(await keep({ path: "days/2", op: "insert", after: { id: "2", title: "Martes" } }), [0, "not_kept"]);
+    assert.deepEqual(await keep({ path: "title", after: "Norte" }), [1]); assert.deepEqual(await keep({ path: "notes", quote: "mapa", after: "agua" }), [1]); assert.equal(store.notes, "Llevar agua");
+    assert.deepEqual(await keep({ path: "notes", after: "" }), [1]); assert.deepEqual(await keep({ path: "title", op: "delete" }), [1]);
+  },
   async routes() {
     const app = sync("routes"); const routes = {};
     const web = { get: (r, h) => { routes[`GET ${r}`] = h; }, post: (r, h) => { routes[`POST ${r}`] = h; } };

@@ -87,6 +87,19 @@ const canon = (v) => JSON.stringify(v ?? null, (_k, x) => (isObject(x) ? Object.
 /** Equal values; no value and null are the same thing. */
 export const same = (a, b) => a === b || canon(a) === canon(b);
 
+/** `v` without what an app may tidy on its way in: capitals, spaces around and between, 8 for "8". */
+const tidy = (v) => (v && typeof v === "object" ? canon(v) : String(v)).trim().replace(/\s+/g, " ").toLowerCase();
+const blank = (v) => !v || (typeof v === "object" && !Object.keys(v).length);
+
+/** Whether the app took the write and did nothing with it: the value is not there, or what was there still is. Something
+ *  empty may be kept as nothing at all, and a value may be kept the app's own way. */
+export function ignored(before, wanted, now) {
+  if (wanted !== MISSING && now !== MISSING && same(now, wanted)) return false;
+  if (now === MISSING || gone(now) || now === "") return !(wanted === MISSING || blank(wanted));
+  if (wanted === MISSING) return !blank(now) && before !== MISSING && same(now, before);       // taken out: what is left may be the app's own blank
+  return before !== MISSING && same(now, before) && tidy(now) !== tidy(wanted);
+}
+
 // ------------------------------------------------------------------------------------------------ paths and documents
 
 const decode = (s) => { try { return decodeURIComponent(s); } catch { return s; } };
@@ -1080,6 +1093,7 @@ export class Proposals {
       this.going(group, moved.map((m) => ({ anchor: makeAnchor(now, ...m) })));
       yield this.put(uri, where, "set", now, null, first);
       const fresh = yield* this.value(uri, where, new Map());
+      if (ignored(text, now, fresh)) throw this.notKept(first);
       if (typeof fresh === "string" && fresh !== now) {             // the app tidied the text: find each passage again
         const wrote = now;
         moved = moved.map((m) => { const s = locate(fresh, makeAnchor(wrote, ...m)); return s.why ? m : [s.start, s.end]; });
@@ -1093,7 +1107,8 @@ export class Proposals {
       const items = yield* this.value(uri, joinPath(home.parts), docs); const at = Array.isArray(items) ? indexOf(items, home.item) : -1;
       if (at >= 0) record.place = position(items, at);
     }
-    if (first.op === "set" && (yield* this.value(uri, where, docs)) === MISSING) record.created = true;
+    const before = first.op !== "insert" && where ? yield* this.value(uri, where, docs) : MISSING;
+    if (first.op === "set" && before === MISSING) record.created = true;
     const after = first.op === "insert" ? yield* this.place(first, docs) : null;
     const beside = first.op === "insert" && where ? yield* this.value(uri, joinPath(splitPath(where).slice(0, -1)), docs) : null;
     this.going([first], [{ ...record, ...(Array.isArray(beside) ? { items: beside.map((i) => String(i?.id)) } : {}) }]);
@@ -1107,11 +1122,21 @@ export class Proposals {
         uri = named;
       }
     } else if (first.op === "insert" && typeof made === "string" && made && made !== where) { record.path = made; this.rename(changes, first, made); where = made; }
-    if (first.op !== "delete") {
+    if (where || first.op !== "delete") {
       const now = yield* this.value(uri, where, new Map());
-      if (now !== MISSING && !same(now, first.after)) record.value = now;       // the app stored it its own way
+      if (where && ignored(before, first.op === "delete" ? MISSING : first.after, now)) {
+        const items = first.op === "insert" ? yield* this.value(uri, joinPath(splitPath(where).slice(0, -1)), new Map()) : null;
+        if (!Array.isArray(items) || same(items, Array.isArray(beside) ? beside : [])) throw this.notKept(first);       // else an item under another id is there
+      }
+      if (first.op !== "delete" && now !== MISSING && !same(now, first.after)) record.value = now;       // the app stored it its own way
     }
     return [record];
+  }
+
+  /** The app answered that all was well and the thing is as it was: it does not keep that place. */
+  notKept(change) {
+    const what = change.label || change.path;
+    return fail("not_kept", `The app left «${what}» as it was: it does not keep that change.`, { hint: "Look at the places of the thing with proposal_document.", details: { path: change.path, label: what } });
   }
 
   /** The other passages of this text (in any proposal) get the context they have now. */

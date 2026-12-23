@@ -81,7 +81,7 @@ export function mountProposals(root, count) {
     if (!answer.ok) notice(said(answer), {bad: true});
     else {
       const failed = answer.failed || [], also = [...answer.also_kept || [], ...answer.also_discarded || []];
-      if (failed.length) notice(text(failed[0].error) || tr('No se pudo aplicar', 'It could not be applied'), {bad: true});
+      if (failed.length) notice((failed[0].code === 'not_kept' && tr('La app no ha guardado este cambio: esa parte no la guarda', 'The app did not keep this change: it does not store that part')) || text(failed[0].error) || tr('No se pudo aplicar', 'It could not be applied'), {bad: true});
       else if ((answer.stale || []).length && !(answer.kept || []).length) notice(tr('Ya no encaja: lo que había debajo ha cambiado.', 'It no longer fits: what was underneath has changed.'), {bad: true});
       else if (also.length && !quiet) notice(tr(`Con él va lo que dependía: ${changesN(also.length)} más`, `What depends on it goes with it: ${changesN(also.length)} more`));
     }

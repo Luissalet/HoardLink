@@ -328,6 +328,35 @@ def test_what_the_app_refuses_does_not_stop_the_rest(p, app):
     assert state(p, pid) == {1: "pending", 2: "kept"}
 
 
+def test_a_place_the_app_does_not_keep_is_not_said_to_be_kept(tmp_path):
+    store = {"title": "Viaje", "notes": "Llevar mapa", "tags": ["mar"], "rating": 3, "days": [{"id": "1", "title": "Lunes"}]}
+    kept = {"title": lambda v: str(v or "").strip() or None, "notes": lambda v: v, "tags": lambda v: v or [], "done": lambda v: v or None}
+
+    def apply(_ctx, ref, value):
+        if ref.path in kept:
+            store[ref.path] = kept[ref.path](None if value is fp.MISSING else value)       # everything else is taken and forgotten
+
+    p = fp.Proposals(tmp_path, app="demo", ctx=lambda: None)
+    p.kind("trip", load=lambda _c, _i: json.loads(json.dumps(store)), apply=apply)
+    uri = "hoard://demo/trip/1"
+
+    def keep(*changes):
+        out = p.decide(p.open(uri, "Prueba", changes=list(changes))["id"], keep="all")
+        return len(out["kept"]), [f["code"] for f in out["failed"]]
+
+    pid = p.open(uri, "Alárgalo", changes=[{"path": "end_date", "after": "2027-03-06", "label": "Fin"}, {"path": "title", "after": "  Viaje al norte "}])["id"]
+    out = p.decide(pid, keep="all")
+    assert [f["code"] for f in out["failed"]] == ["not_kept"] and "Fin" in out["failed"][0]["error"]
+    assert store["title"] == "Viaje al norte" and "end_date" not in store and state(p, pid) == {1: "pending", 2: "kept"}
+    assert keep({"path": "rating", "after": 5}) == (0, ["not_kept"])                                       # what was there still is
+    assert keep({"path": "rating", "op": "delete"}) == (0, ["not_kept"])
+    assert keep({"path": "days/2", "op": "insert", "after": {"id": "2", "title": "Martes"}}) == (0, ["not_kept"])
+    assert keep({"path": "notes", "quote": "mapa", "after": "brújula"}) == (1, []) and store["notes"] == "Llevar brújula"
+    assert keep({"path": "notes", "after": ""}) == (1, []) and keep({"path": "tags", "after": []}) == (1, [])    # emptied, not ignored
+    assert keep({"path": "done", "after": False}) == (1, []) and keep({"path": "title", "op": "delete"}) == (1, [])
+    p.close()
+
+
 def test_bad_changes_store_nothing(p):
     pid = opened(p)["id"]
     for bad, code in (({"path": "nada", "after": {"a": 1}}, None), ({"path": "slides/zz/title", "after": "x"}, "not_found"),
