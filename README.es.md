@@ -17,8 +17,9 @@ Hoard Hub es el centro de la familia de aplicaciones locales Hoard: reúne tus c
 **Inicio y lo que espera**
 - Inicio enseña los encargos en marcha, lo que necesita atención, dónde lo dejaste y las apps, a un toque.
 - **Tus decisiones pendientes** reúne los cambios propuestos en todas las apps: en qué cosa y de qué app, qué había y qué habría, y por qué. Se conservan o se descartan uno a uno o todos, se puede retocar uno antes de conservarlo, deshacer lo decidido y abrir la cosa en su app. Lo que se crearía se ve entero antes ([propuestas](docs/commons/proposals.md)). Debajo, las preguntas, avisos y piezas que esperan respuesta ([lo que espera](docs/commons/waiting.md)).
-- Los agentes pueden preguntar qué ha llegado desde que te fuiste, qué vence y por dónde ibas en cada cosa, por asuntos ([volver](docs/commons/coming-back.md)).
-- Bandeja, Cambios: lo que los agentes han hecho en tus cosas, por cosa, por trabajo o por agente, con el antes y el después. Se deshace un sitio, un cambio o todo desde una hora, con vista previa, y se puede rehacer ([deshacer](docs/commons/undo.md)).
+- Bandeja, Mesa: las cosas de todas las apps por proyecto o por día, y cómo estaban cualquier día anterior, para recuperar una sin tocar lo que hay ([la Mesa](docs/facets/desk.md)).
+- Desde que te fuiste, al final de Bandeja, Resumen: qué ha llegado, qué se hizo solo y qué vence, por asuntos, y se resuelve línea a línea ([volver](docs/commons/coming-back.md)).
+- Bandeja, Cambios: lo que los agentes han hecho en tus cosas, por cosa, por trabajo o por agente, con el antes y el después. Se deshace un sitio, un cambio o todo desde una hora, con vista previa, se puede rehacer, y cada cambio se ve en una ventana que lo compara ([deshacer](docs/commons/undo.md)).
 - Lo que conservas y descartas enseña a los agentes: preferencias concretas, con sus casos, que puedes corregir, pausar o borrar ([gusto](docs/commons/taste.md)).
 - Solo interrumpe lo que caduca; lo demás va a dos resúmenes al día, en Bandeja, Resumen, con reglas que se editan ([resúmenes](docs/facets/summaries.md)).
 
@@ -27,7 +28,7 @@ Hoard Hub es el centro de la familia de aplicaciones locales Hoard: reúne tus c
 - Cada app declara qué materiales acepta y entrega, y el Hub calcula cómo ir de una cosa a otra en uno a tres pasos, arranca lo que haga falta, sigue tras un corte y recuerda el origen ([materiales](docs/commons/materials.es.md)).
 - Órdenes, Encargos a las apps: una frase se convierte en un plan de piezas que se hace solo; «así no: más vieja», u otra vista o altura, rehace solo lo que toca ([órdenes](docs/commons/orders.md)).
 - Automatización, Qué se puede hacer: escribe «quiero imprimir el mapa de mi novela» y sale cómo, con tu mapa ya puesto ([docs/commons/can.md](docs/commons/can.md)).
-- Una puerta para lo que llega: suelta, pega, comparte desde el móvil o di algo, y el Hub propone dónde va, con sus datos. Un toque lo lleva y otro lo trae. Está en Bandeja, Capturar, y en `/capture` en el móvil ([capturar](docs/commons/capture.md)).
+- Una puerta para lo que llega: suelta, pega, comparte desde el móvil o di algo, y el Hub propone dónde va, con sus datos. Un toque lo lleva y otro lo trae. Está en Bandeja, Capturar, en `/capture` en el móvil, y desde cualquier página con Ctrl+Alt+G, con Ctrl K o soltando algo encima ([capturar](docs/commons/capture.md)).
 - Comparar dos cosas o dos versiones de una: textos, documentos, tablas, imágenes, presentaciones, audio, vídeo y piezas 3D ([comparar](docs/commons/compare.md)).
 - Un mundo: un personaje, un lugar o un objeto de Writer es el mismo en todas las apps, con sus rasgos en cada capítulo, y el Hub dice qué retrato o voz se ha quedado viejo ([mundo](docs/commons/world.md)).
 - Incrustar una tabla, una pieza o un pasaje de una app en un documento de otra, sin copiarlo ([incrustar](docs/commons/embeds.md)).
@@ -36,7 +37,7 @@ Hoard Hub es el centro de la familia de aplicaciones locales Hoard: reúne tus c
 - Atajos: cuando pasa algo, a una hora o con un botón, haz esto con estas cosas. Se escriben en una frase o se montan tocando, y se prueban con el pasado ([atajos](docs/commons/shortcuts.md)). Reglas y trabajos programados están en la misma lista.
 - El turno de noche de Faustus deja sus preguntas y sus piezas entre tus decisiones pendientes ([noche](docs/facets/night.md)).
 - Encargos entre apps que siguen tras una caída sin escribir dos veces ([encargos](docs/facets/flows.md)), y llamadas que se paran solas cuando no pueden funcionar ([paradas](docs/commons/stalled.md)).
-- Modos (Todo, Escribir, Taller, Trabajo y los tuyos): qué apps y modelos están preparados y quién puede interrumpir ([modos](docs/facets/modes.md)).
+- Modos (Todo, Escribir, Taller, Trabajo y los tuyos): qué apps y modelos están preparados y quién puede interrumpir; también desde Ctrl K ([modos](docs/facets/modes.md)).
 - Textos y voces: señala lo que hace que un texto parezca de una máquina, lo reescribe con el modelo de la familia y guarda la voz de quien escribe ([prosa](docs/facets/prose.md)).
 
 **Ver y contar**
@@ -53,10 +54,10 @@ Hoard Hub es el centro de la familia de aplicaciones locales Hoard: reúne tus c
 - Un tema común, oscuro y claro, en español e inglés, con el mismo movimiento ([movimiento](docs/commons/motion.md)) y lo último leído también sin conexión ([sin conexión](docs/commons/offline.md)).
 
 **Fuera de su ventana**
-- En Windows, `Ctrl+Alt+J` abre la paleta sobre cualquier programa con lo elegido allí, `Ctrl+Alt+G` captura, la bandeja sale al arrastrar algo al borde y el icono junto al reloj enseña lo que espera ([fuera de sus ventanas](docs/facets/outside.md)).
+- En Windows, `Ctrl+Alt+J` abre la paleta sobre cualquier programa con lo elegido allí, `Ctrl+Alt+G` captura, la bandeja sale al arrastrar algo al borde y el icono junto al reloj enseña lo que espera ([fuera de sus ventanas](docs/facets/outside.md)). La tecla y el borde se eligen en Ayuda y ajustes.
 - Una extensión para Chrome y Brave lleva los mismos gestos a cualquier web, con subrayados que se vuelven a encontrar. Bancos, correo y ventanas privadas quedan fuera ([extensión](docs/browser-extension.md)).
 - Un complemento pone la bandeja dentro de Blender, trae piezas a su tamaño y las devuelve como versión nueva o propuesta ([Blender](docs/facets/blender.md)).
-- **Abrir al móvil** da al Hub y a las apps del PC una dirección en tu Tailscale. El **modo viaje** lleva el Hub y las apps que elijas a una Spark para apagar el PC, y lo trae de vuelta ([viaje](docs/travel.md)).
+- En el móvil el Hub se abre sin conexión con lo último visto, y lo que decidas sale al volver ([sin conexión](docs/commons/offline.md)). **Abrir al móvil** da al Hub y a las apps del PC una dirección en tu Tailscale. El **modo viaje** lleva el Hub y las apps que elijas a una Spark para apagar el PC, y lo trae de vuelta ([viaje](docs/travel.md)).
 
 **Las aplicaciones**
 - Abrir, arrancar, parar y reiniciar apps, perfiles que arrancan varias cosas a la vez, y las apps que tenías en marcha de vuelta al iniciar. Una parada tuya se respeta.

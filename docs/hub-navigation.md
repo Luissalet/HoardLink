@@ -10,14 +10,14 @@ Las secciones están en la columna de la izquierda y las páginas de cada una, e
 | Tus decisiones pendientes (`#hub/pending_decisions`) | **Cambios propuestos** de todas las apps, por decidir y decididos, y **Otras cosas que esperan respuesta**; después, las entregas de los proyectos. Su número suma todo lo que espera. |
 | Órdenes (`#orders`) | Encargar algo, seguir sus piezas y decidir. **Encargos a las apps** (`#hub/app_orders`): una frase que se reparte en piezas de varias apps. |
 | Proyectos (`#hub/projects`) | Espacios de trabajo, tareas, conversaciones y decisiones de cada proyecto. |
-| Bandeja (`#hub/notify`) | Avisos, Resumen (`#hub/summaries`), Correo, Chats, Agenda (`#hub/today`), Capturar (`#hub/capture`), Cambios (`#hub/changes`), Relaciones y Buscar (`#hub/search`). |
+| Bandeja (`#hub/notify`) | Avisos, Resumen (`#hub/summaries`, con «Desde que te fuiste» al final), Correo, Chats, Agenda (`#hub/today`), Mesa (`#hub/desk`), Capturar (`#hub/capture`), Cambios (`#hub/changes`), Relaciones y Buscar (`#hub/search`). |
 | Aplicaciones (`#hub/apps`) | Catálogo por categorías, búsqueda, estado y gestión, y grupos de arranque. |
 | Automatización (`#hub/automation`) | Trabajos, Reglas, Atajos (`#hub/shortcuts`), Qué se puede hacer (`#hub/can`), Modos (`#hub/modes`), En marcha, Encargos entre apps, Lo que conservas (`#hub/taste`), Textos y voces (`#hub/prose`) y Compras. |
 | Sistema (`#hub/resources`) | Estado y conexiones, Servicios, Memoria central, Capacidades, Skills, Actividad de agentes, Código y repositorios, Interfaces compiladas, Integraciones, Eventos, Quién llama a quién, Qué está pasando (`#hub/map`), Averías (`#hub/faults`), Modelo (`#hub/model`), Memoria de las apps (`#hub/app_host`), Copias, Versión anterior (`#hub/yesterday`), Diagnóstico, Web, Pantallas (`#hub/screens`), Sparks y Viaje. |
 
-El anuario (`/yearbook`) se abre desde la Agenda, y `/capture` es la página de capturar para el móvil y para `Ctrl+Alt+G`. Ctrl K llega a todas las páginas. Una faceta nueva con pestaña y sin sitio asignado sale al final de Sistema.
+El anuario (`/yearbook`) se abre desde la Agenda, y `/capture` es la página de capturar para el móvil y para `Ctrl+Alt+G`. Ctrl K llega a todas las páginas, cambia de modo y captura lo escrito; Ctrl+Alt+G abre Capturar en cualquiera, y lo que se suelta encima se captura. Una faceta nueva con pestaña y sin sitio asignado sale al final de Sistema.
 
-Las direcciones `#mesa`, `#agenda`, `#map`, `#capture` y `#hub/apps?version=<app>` llevan a la página de hoy: Inicio, Agenda, Qué está pasando, Capturar y Versión anterior.
+Las direcciones `#mesa`, `#agenda`, `#map`, `#capture` y `#hub/apps?version=<app>` llevan a la página de hoy: Mesa, Agenda, Qué está pasando, Capturar y Versión anterior.
 
 ## Inicio
 

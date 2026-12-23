@@ -17,8 +17,9 @@ Hoard Hub is the centre of the Hoard family of local apps: it gathers your thing
 **Home and what waits**
 - Home shows the errands under way, what needs attention, where you left it and the apps, one press away.
 - **Your pending decisions** gathers the changes proposed in every app: which thing and which app, what was there and what would be there, and why. Keep or discard them one by one or all together, change one before keeping it, undo what was decided and open the thing in its app. What would be created is shown whole first ([proposals](docs/commons/proposals.md)). Below, the questions, notices and pieces that wait for an answer ([what waits](docs/commons/waiting.md)).
-- Agents can ask what arrived since you left, what is due and where you were in each thing, by matter ([coming back](docs/commons/coming-back.md)).
-- Inbox, Changes: what agents have done in your things, by thing, by job or by agent, with the before and after. Undo one place, one change or everything since an hour, with a preview, and do it again ([undo](docs/commons/undo.md)).
+- Inbox, Desk: the things of every app by project or by day, and how they were on any earlier day, to bring one back without touching what is there ([the Desk](docs/facets/desk.md)).
+- Since you left, at the end of Inbox, Summary: what arrived, what was done on its own and what is due, by matter, settled line by line ([coming back](docs/commons/coming-back.md)).
+- Inbox, Changes: what agents have done in your things, by thing, by job or by agent, with the before and after. Undo one place, one change or everything since an hour, with a preview, do it again, and see any change in a window that compares it ([undo](docs/commons/undo.md)).
 - What you keep and discard teaches the agents: concrete preferences, with their cases, that you can correct, pause or delete ([taste](docs/commons/taste.md)).
 - Only what expires interrupts; the rest goes into two summaries a day, in Inbox, Summary, with rules you can edit ([summaries](docs/facets/summaries.md)).
 
@@ -27,7 +28,7 @@ Hoard Hub is the centre of the Hoard family of local apps: it gathers your thing
 - Every app declares which materials it accepts and delivers, and the Hub works out how to go from one thing to another in one to three steps, starts what is needed, goes on after a cut and remembers the origin ([materials](docs/commons/materials.md)).
 - Orders, Orders to the apps: a sentence becomes a plan of pieces that makes itself; “not like that: older”, or another view or height, makes again only what it touches ([orders](docs/commons/orders.md)).
 - Automation, What can be done: write “I want to print the map of my novel” and see how, with your map already in place ([docs/commons/can.md](docs/commons/can.md)).
-- One door for what arrives: drop, paste, share from the phone or say something, and the Hub proposes where it goes, with its details. One press takes it there and another brings it back. It is in Inbox, Capture, and at `/capture` on the phone ([capture](docs/commons/capture.md)).
+- One door for what arrives: drop, paste, share from the phone or say something, and the Hub proposes where it goes, with its details. One press takes it there and another brings it back. It is in Inbox, Capture, at `/capture` on the phone, and from any page with Ctrl+Alt+G, Ctrl K or by dropping something on it ([capture](docs/commons/capture.md)).
 - Compare two things or two versions of one: texts, documents, tables, pictures, presentations, audio, video and 3D pieces ([compare](docs/commons/compare.md)).
 - One world: a character, a place or an object of Writer is the same in every app, with its traits in each chapter, and the Hub says which portrait or voice has gone stale ([world](docs/commons/world.md)).
 - Embed a table, a model or a passage of one app in a document of another, without copying it ([embeds](docs/commons/embeds.md)).
@@ -36,7 +37,7 @@ Hoard Hub is the centre of the Hoard family of local apps: it gathers your thing
 - Shortcuts: when something happens, at a time or with a button, do this with these things. Write one as a sentence or build it by touching its parts, and try it against the past ([shortcuts](docs/commons/shortcuts.md)). Rules and scheduled jobs are in the same list.
 - Faustus's night turn leaves its questions and pieces among your pending decisions ([night](docs/facets/night.md)).
 - Errands across apps that go on after a crash without writing twice ([errands](docs/facets/flows.md)), and calls that stop by themselves when they cannot work ([stalled](docs/commons/stalled.md)).
-- Modes (Everything, Writing, Workshop, Work and your own): which apps and models are ready and who may interrupt ([modes](docs/facets/modes.md)).
+- Modes (Everything, Writing, Workshop, Work and your own): which apps and models are ready and who may interrupt; also from Ctrl K ([modes](docs/facets/modes.md)).
 - Texts and voices: points at what makes a text read as a machine's, rewrites it with the family's model and keeps the voice of whoever writes ([prose](docs/facets/prose.md)).
 
 **See and tell**
@@ -53,10 +54,10 @@ Hoard Hub is the centre of the Hoard family of local apps: it gathers your thing
 - One theme, dark and light, in Spanish and English, with the same motion ([motion](docs/commons/motion.md)), and what was last read also without a connection ([offline](docs/commons/offline.md)).
 
 **Outside its window**
-- On Windows, `Ctrl+Alt+J` opens the palette over any program with what is chosen there, `Ctrl+Alt+G` captures, the tray comes out when something is dragged to the edge and the icon by the clock shows what waits ([outside its windows](docs/facets/outside.md)).
+- On Windows, `Ctrl+Alt+J` opens the palette over any program with what is chosen there, `Ctrl+Alt+G` captures, the tray comes out when something is dragged to the edge and the icon by the clock shows what waits ([outside its windows](docs/facets/outside.md)). The key and the edge are chosen in Help and settings.
 - An extension for Chrome and Brave takes the same gestures to any web page, with highlights that are found again. Banks, mail and private windows are left out ([extension](docs/browser-extension.md)).
 - An add-on puts the tray inside Blender, brings pieces at their real size and returns them as a new version or a proposal ([Blender](docs/facets/blender.md)).
-- **Open to the phone** gives the Hub and the PC's apps an address in your Tailscale. **Travel mode** takes the Hub and the apps you choose to a Spark so the PC can be switched off, and brings them back ([travel](docs/travel.md)).
+- On the phone the Hub opens without a connection with what was seen last, and what you decide leaves when it is back ([offline](docs/commons/offline.md)). **Open to the phone** gives the Hub and the PC's apps an address in your Tailscale. **Travel mode** takes the Hub and the apps you choose to a Spark so the PC can be switched off, and brings them back ([travel](docs/travel.md)).
 
 **The apps**
 - Open, start, stop and restart apps, profiles that start several things at once, and the apps you had running back at startup. A stop of yours is respected.
