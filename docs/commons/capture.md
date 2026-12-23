@@ -12,7 +12,7 @@ entry that is taken somewhere is an ordinary conversion: it shows under the erra
 
 | From | How |
 |---|---|
-| The Hub's page | Inbox, **Capture** (`#hub/capture`): write, paste, drop files on it or choose them |
+| The Hub's page | Inbox, **Capture** (`#hub/capture`): write, paste, drop files on it or choose them. From any other page: **Ctrl+Alt+G**, Ctrl K, or drop a file, a link or a text on it (`ui/anywhere.js`) |
 | The tray, in any app | a loose piece carries the name of the app it would go to; a touch takes it there |
 | The phone | Share → Hoard Hub (`/capture/share`), or `/capture`: write, a photo, files, a voice note |
 | Any program on the PC | `Ctrl+Alt+G` opens a small window with what is on the clipboard at hand (`shell/README.md`) |

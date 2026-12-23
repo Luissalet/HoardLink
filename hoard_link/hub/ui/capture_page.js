@@ -28,18 +28,40 @@ export function mount(root) {
   keep(root, load, 5);
 }
 
-async function put(words, files, title = '') {
-  if (!words && !files.length) return false;
+async function add(words, files, title = '') {
   const form = new FormData();
   form.set('source', files.length ? 'drop' : 'paste'); form.set('key', crypto.randomUUID?.() || String(Math.random()).slice(2));
   if (title) form.set('title', title);
   if (files.length && words) form.set('note', words); else if (words) form.set(/^https?:\/\/\S+$/.test(words) ? 'url' : 'text', words);
   for (const file of files) form.append('files', file, file.name || tr('Archivo', 'File'));
   const answer = await sent(form, title || files[0]?.name || words.slice(0, 60));
-  if (answer.queued) { notice(tr('Guardado aquí. Sube al volver la conexión.', 'Kept here. It goes up when the connection is back.')); await load(); return true; }
-  if (!answer.ok) { notice(answer.error === 'space' ? tr('No queda sitio en este aparato.', 'There is no room left on this device.') : said(answer), {bad: true}); return false; }
-  state = 'waiting'; was = ''; await load();
-  return true;
+  if (answer.queued) notice(tr('Guardado aquí. Sube al volver la conexión.', 'Kept here. It goes up when the connection is back.'));
+  else if (!answer.ok) notice(answer.error === 'space' ? tr('No queda sitio en este aparato.', 'There is no room left on this device.') : said(answer), {bad: true});
+  return answer;
+}
+async function put(words, files, title = '') {
+  if (!words && !files.length) return false;
+  const answer = await add(words, files, title);
+  if (!answer.queued) { if (!answer.ok) return false; state = 'waiting'; was = ''; }
+  await load(); return true;
+}
+/** From any page of the Hub (anywhere.js): it goes in and the page stays where it was. */
+export async function take(words, files = []) {
+  const answer = await add(String(words || '').trim(), [...files]);
+  if (answer.ok && !answer.queued) notice(files.length > 1 ? tr(`${files.length} archivos capturados`, `${files.length} files captured`) : tr('Capturado', 'Captured'), {label: tr('Ver', 'See'), run: () => { location.hash = '#hub/capture'; }});
+  if (list?.isConnected) { was = ''; load(); }
+  return Boolean(answer.ok || answer.queued);
+}
+export function ask() {
+  dialog(tr('Capturar', 'Capture'), (body, close) => {
+    const words = input('textarea', '', {placeholder: tr('Un texto o un enlace', 'A text or a link'), rows: 3}), files = input('file', '', {multiple: true}), form = el('form', 'pg-dialog-body');
+    words.setAttribute('aria-label', words.placeholder); files.setAttribute('aria-label', tr('Archivos', 'Files')); files.hidden = true;
+    const pick = button(tr('Elegir archivos', 'Choose files'), () => files.click(), 'small'); files.onchange = () => { pick.textContent = [...files.files].map(file => file.name).join(', ').slice(0, 60) || tr('Elegir archivos', 'Choose files'); };
+    form.append(node('label', 'pg-field', words), node('div', 'pg-actions', el('button', 'primary small', tr('Capturar', 'Capture')), pick, files));
+    words.onkeydown = event => { if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) { event.preventDefault(); form.requestSubmit(); } };
+    form.onsubmit = async event => { event.preventDefault(); if (!words.value.trim() && !files.files.length) return; if (await take(words.value, files.files)) close(); };
+    body.append(form); setTimeout(() => words.focus(), 0);
+  });
 }
 /** Without a connection the phone keeps it and sends it, once, when the Hub answers again (offline.js, on the page of its own). */
 async function sent(form, title) {

@@ -7,13 +7,26 @@ export function mount(root) {
   root.replaceChildren(node('div', 'tab-tools', button(tr('Nuevo modo', 'New mode'), () => edit(null), 'primary small')), list);
   load(); keep(root, load, 5);
 }
-export async function load() {
+async function read() {
   const answer = await api('/api/modes').catch(() => null);
-  if (!answer?.ok) { list.replaceChildren(empty(said(answer))); return; }
+  if (!answer?.ok) return answer;
   const known = new Map((window.hubApplications?.() || []).map(app => [app.id, app.name]));
   data = {...answer, apps: answer.apps.map(id => ({id, name: known.get(id) || id}))};
+  return answer;
+}
+export async function load() {
+  const answer = await read();
+  if (!list?.isConnected) return;
+  if (!answer?.ok) { list.replaceChildren(empty(said(answer))); return; }
   const signature = JSON.stringify([answer.active, answer.applying, answer.since, answer.modes, tr('es', 'en')]);
   if (signature !== was) { was = signature; list.replaceChildren(...answer.modes.map(card)); }
+}
+/** From the palette, on any page: the same as its button here. */
+export async function pick(id) {
+  const answer = await read(), mode = answer?.modes?.find(one => one.id === id);
+  if (!mode) { notice(said(answer), {bad: true}); return; }
+  if (id === 'todo') await set(id); else await enter(mode);
+  if (data.active === id) notice(id === 'todo' ? tr('Sin modo', 'No mode') : tr(`Modo ${text(mode.name)}`, `Mode ${text(mode.name)}`));
 }
 const names = ids => ids.map(id => id === '*' ? tr('todas las demás', 'all the others') : data.apps.find(app => app.id === id)?.name || id).join(', ');
 function facts(mode) {

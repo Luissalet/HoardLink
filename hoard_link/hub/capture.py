@@ -84,7 +84,7 @@ _SCHEMA = (
 
 class CaptureFacet(Facet):
     id = "capture"
-    ui_scripts = ("capture_tab.js",)
+    ui_scripts = ("capture_tab.js", "anywhere.js")
 
     def __init__(self, hub: Any):
         super().__init__(hub)

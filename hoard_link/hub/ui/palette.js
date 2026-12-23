@@ -144,7 +144,9 @@
     if (dialog.open && mode === 'go' && !pending) render(true);
   }
 
-  function globalActions() {
+  // What other scripts of the page can do from here (anywhere.js): `source(typed)` gives rows {id, title, detail, run, group?, keywords?, always?}.
+  const sources = [];
+  function globalActions(typed = '') {
     const out = [];
     const add = (id, title, detail, run, extra = {}) => out.push({id, mode: 'actions', group: tr('Hub', 'Hub'), title, detail, run, keywords: '', ...extra});
     add('all:start', tr('Arrancar todas las aplicaciones', 'Start all applications'), tr('Las que se pueden arrancar solas', 'The ones that can start on their own'), () => window.hubBatch?.('start'));
@@ -162,6 +164,7 @@
     const dark = document.documentElement.dataset.hubTheme !== 'light';
     add('theme', dark ? tr('Cambiar a tema claro', 'Switch to light theme') : tr('Cambiar a tema oscuro', 'Switch to dark theme'), tr('Apariencia', 'Appearance'), () => window.hubSetTheme?.(dark ? 'light' : 'dark'), {keywords: 'tema claro oscuro theme'});
     add('lang', es() ? 'Switch to English' : 'Cambiar a español', tr('Idioma', 'Language'), () => $('#btn-lang')?.click(), {keywords: 'idioma language'});
+    for (const source of sources) for (const row of source(typed) || []) add(row.id, row.title, row.detail || '', row.run, row);
     return out;
   }
 
@@ -339,14 +342,14 @@
       return [{...cmd, title: addressLabel(cmd.hit.open), address: true, always: true}];
     }
     const all = [...pinnedCommands(words.length > 0), ...savedSearchCommands(words.length > 0),
-      ...pages(), ...projectCommands(), ...appCommands(), ...globalActions()];
+      ...pages(), ...projectCommands(), ...appCommands(), ...globalActions(q)];
     const pool = all.filter(c => c.mode === 'both' || c.mode === mode);
     const recents = recent();
     if (!words.length && mode === 'go') {
       const saved = recentHits();
       for (const id of recents) if (saved[id]) pool.push(hitCommand(saved[id], tr('Memoria central', 'Central memory')));
     }
-    let ranked = pool.map(c => [score(c, words), c]).filter(([s]) => s > 0);
+    let ranked = pool.map(c => [c.last ? 0.5 : score(c, words), c]).filter(([s]) => s > 0);
     if (!words.length) {
       // Empty: what you ran last, then the most useful entries of this mode.
       ranked = ranked.map(([s, c]) => {
@@ -602,6 +605,7 @@
     }
   }, true);
 
-  window.HubPalette = {open, close, openHit,
+  window.HubPalette = {open, close, openHit, provide: source => { sources.push(source); },
+    refresh: () => { if (dialog?.open && !pending) render(true); },
     commands: () => [...pages(), ...projectCommands(), ...appCommands(), ...globalActions()].map(({run, app, ...rest}) => ({...rest, app: app?.id}))};
 })();
