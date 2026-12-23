@@ -35,6 +35,8 @@
 .toast .pg-toast-action { margin-inline-start: 12px; }
 .pg-list details > summary { cursor: pointer; width: fit-content; max-width: 100%; color: var(--muted); font-size: var(--hub-fs-1); }
 @media (max-width: 600px) {
+  .pg-head { flex-wrap: wrap; }
+  .pg-head > .pg-title { flex-basis: 60%; }
   .pg-card { padding: 12px; }
   .pg-actions button, .pg-line button { min-height: 36px; }
 }

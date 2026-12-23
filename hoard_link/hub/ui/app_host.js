@@ -52,7 +52,7 @@
       tr.append(name, state, el("td", "num", mb(a.memory_mb)), el("td", "num", a.state === "loaded" ? ago(a.unused_s) : "—"), buttons);
       table.append(tr);
     }
-    box.append(table);
+    const wide = el("div", "hub-table-wrap"); wide.append(table); box.append(wide);
     if (d.own_process.length) {
       const rest = el("details"); rest.append(el("summary", "", text(`Con proceso propio (${d.own_process.length})`, `With their own process (${d.own_process.length})`)));
       for (const a of d.own_process) rest.append(el("p", "hint", `${a.name}: ${L(a.why)}`));

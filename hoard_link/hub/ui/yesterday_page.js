@@ -36,7 +36,7 @@ async function go(app, path, sent) {
   dialog(app.name || app.id, async body => {
     const says = el('p', '', tr('Empezando…', 'Starting…')); says.setAttribute('role', 'status'); body.append(says);
     for (let n = 0; n < 300 && answer.job; n++) {
-      const job = await api('/api/yesterday/job?id=' + encodeURIComponent(answer.job.id || answer.job)).catch(() => null), phase = job?.phase || job?.job?.phase;
+      const said = await api('/api/yesterday/job?id=' + encodeURIComponent(answer.job.id || answer.job)).catch(() => null), job = said?.job || said, phase = job?.phase;
       if (phase) says.textContent = [tr(...(PHASE[phase] || PHASE.preparing)), text(job.error || job.note)].filter(Boolean).join('. ');
       if (['done', 'failed', 'cut'].includes(phase)) break;
       await new Promise(done => setTimeout(done, 1500));

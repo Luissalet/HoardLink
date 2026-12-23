@@ -31,7 +31,7 @@
   const groups = [
     {id: 'home', label: ['Inicio', 'Home'], description: ['Tus pendientes y el trabajo que quieres continuar.', 'Open an app, continue a project or check shared work.']},
     {id: 'pending_decisions', label: ['Tus decisiones pendientes', 'Your pending decisions']},
-    {id: 'orders', label: ['Órdenes', 'Orders'], defaultView: 'orders', facets: ['orders'], description: ['Lo que has encargado, su plan y sus piezas; arriba, lo que espera tu decisión.', 'What you ordered, its plan and its pieces; on top, what waits for your decision.']},
+    {id: 'orders', label: ['Órdenes', 'Orders'], defaultView: 'orders', facets: ['orders', 'app_orders'], description: ['Lo que has encargado, su plan y sus piezas; arriba, lo que espera tu decisión.', 'What you ordered, its plan and its pieces; on top, what waits for your decision.']},
     {id: 'projects', label: ['Proyectos', 'Projects'], description: ['Cada proyecto tiene su propia ágora, sus tareas y sus conversaciones.', 'Each project has its own Agora, tasks and conversations.']},
     {id: 'apps', label: ['Aplicaciones', 'Applications'], description: ['Abre una aplicación o gestiona sus grupos de arranque.', 'Open an app or manage startup groups.']},
     {id: 'communication', label: ['Bandeja', 'Inbox'], defaultView: 'notify', facets: ['notify', 'summaries', 'mailgate', 'chats', 'today', 'capture', 'changes', 'refs', 'search'], description: ['Avisos, correo, chats y enlaces de la familia.', 'Family notifications, mail, chats and links.']},
@@ -44,6 +44,7 @@
     chats: ['Conversaciones de tus fuentes conectadas, con búsqueda y filtros.', 'Conversations from your connected sources, with search and filters.'],
     summaries: ['Lo que queda por ver, una línea por cosa, y qué puede interrumpir.', 'What is left to see, one line per thing, and what may interrupt.'],
     map: ['Qué hace cada aplicación y para quién, ahora o a otra hora.', 'What each application does and for whom, now or at another time.'],
+    app_orders: ['Una frase y varias aplicaciones hacen las piezas; tú conservas o corriges cada una.', 'One sentence and several applications make the pieces; you keep or correct each one.'],
     can: ['Di lo que quieres hacer y qué aplicación lo hace.', 'Say what you want to do and which application does it.'],
     modes: ['Qué aplicaciones se abren o descansan y quién puede interrumpir.', 'Which applications open or rest and who may interrupt.'],
     prose: ['Lo que hace que un texto parezca escrito por una máquina, y las voces con las que se escribe.', 'What makes a text read as written by a machine, and the voices to write in.'],
