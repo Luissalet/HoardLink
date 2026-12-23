@@ -87,7 +87,7 @@ something else in front while it is open), `convert(things, {to, into, args})`, 
 
 Anything with `data-hoard-thing` drags by itself, unless it already had its own drag; `data-hoard-drag="off"` turns it off. A drop on a row
 offers what the app accepts `into` that thing; anywhere else, what the app accepts. One route runs, several ask. `data-hoard-drop="hoard://…"`
-makes a place take drops for that thing; `data-hoard-own-drop` leaves a place to the app. The data is `application/x-hoard-thing` (JSON
+makes a place take drops for that thing; `data-hoard-own-drop` leaves a place to the app. `data-hoard-own-press` leaves it the long press. The data is `application/x-hoard-thing` (JSON
 `[{uri, title, type}]`), `text/uri-list` and `text/plain`; one thing alone also goes as a real file (`DownloadURL`) for the Explorer, a mail or a
 chat. A file dropped in the tray from this computer's disk stays where it is; what a program only lent for the drop is copied.
 

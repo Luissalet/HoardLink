@@ -174,6 +174,12 @@ def test_on_a_phone_a_long_press_looks_and_the_tray_stands_on_the_app_bar(world)
     assert round(key["x"] - box["x"] - box["width"]) == 8 and box["x"] >= 0                                              # and side by side, neither over the other
     spot = page.locator("li >> nth=0").bounding_box()
     cdp = context.new_cdp_session(page)
+    page.evaluate("document.querySelector('li').dataset.hoardOwnPress = ''")                                            # a row whose long press the app keeps
+    cdp.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [{"x": spot["x"] + 40, "y": spot["y"] + 8}]})
+    page.wait_for_timeout(700)
+    cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+    assert page.locator("hoard-gestures dialog .acc button").count() == 0
+    page.evaluate("delete document.querySelector('li').dataset.hoardOwnPress")
     cdp.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [{"x": spot["x"] + 40, "y": spot["y"] + 8}]})
     page.wait_for_timeout(700)
     cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})

@@ -243,9 +243,14 @@
     let em = 100pt
     let ratio = measure(text(size: em, top-edge: "cap-height", bottom-edge: "baseline", "H")).height / em
     let tall = (k - 1) * d.L + ratio * d.em
-    let glyph = text(size: tall / ratio, top-edge: "cap-height", bottom-edge: "baseline", number-type: "lining", cap)
+    // A tail (Q, J) stops short of the line that runs under the letter: a deep one makes the letter a little smaller.
+    let whole-cap = measure(text(size: tall / ratio, top-edge: "cap-height", bottom-edge: "bounds", number-type: "lining", cap)).height
+    let room = d.L - measure(text(size: d.em, top-edge: "bounds", bottom-edge: "baseline", "d")).height - 0.06 * d.em
+    let fit = calc.min(1, (tall + calc.max(0pt, room)) / whole-cap)
+    let glyph = text(size: tall / ratio * fit, top-edge: "cap-height", bottom-edge: "baseline", number-type: "lining", cap)
     let gw = measure(glyph).width
-    let side = gw + (if rest == none { 0.30 } else { 0.07 }) * d.em + 0.6pt
+    // That of the Q goes on to the right, beside the last of those lines.
+    let side = gw + (if fit < 1 and cap == "Q" { 0.48 } else if rest == none { 0.30 } else { 0.07 }) * d.em + 0.6pt
     let narrow = size.width - side
     let lines(body) = calc.round(measure(block(width: narrow, par(first-line-indent: 0pt, body))).height / d.L)
     // The words that fill the lines beside the letter, broken inside a word if one fits.
