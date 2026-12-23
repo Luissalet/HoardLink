@@ -25,8 +25,8 @@ from . import desktop
 UI = Path(__file__).with_name("ui")
 FONTS = UI / "yearbook-fonts"
 #: One weight in each file: a variable font would go into the PDF as drawings, not as a font.
-FACES = (("Radio Canada", "radio-canada-400", 400, "normal"), ("Radio Canada", "radio-canada-600", 600, "normal"), ("Literata", "literata-400", 400, "normal"),
-         ("Literata", "literata-400-italic", 400, "italic"))
+FACES = (("Sans", "source-sans-400", 400, "normal"), ("Sans", "source-sans-600", 600, "normal"), ("Serif", "source-serif-400", 400, "normal"),
+         ("Serif", "source-serif-400-italic", 400, "italic"))
 TIMEOUT_S = 150
 _one = threading.Lock()
 
@@ -46,12 +46,14 @@ def page(book: dict[str, Any], pictures: str = "pics") -> str:
     faces = "".join(f'@font-face{{font-family:"Yearbook {family}";src:url("fonts/{name}.woff2") format("woff2");font-weight:{weight};font-style:{style}}}'
                     for family, name, weight, style in FACES)
     script = (UI / "yearbook_book.js").read_text(encoding="utf-8")
+    theme = json.dumps((UI.parent.parent / "ui" / "hoard-theme.css").read_text(encoding="utf-8")).replace("</", "<\\/")
     style = (UI / "yearbook_book.css").read_text(encoding="utf-8")
     return f"""<!doctype html><html lang="{book['lang']}"><head><meta charset="utf-8"><title>{html.escape(book['cover']['title']['text'])}</title>
 <style>{faces} html,body{{margin:0;padding:0}} {style}</style></head><body><div class="yb-host" id="book"></div><script>{script}</script>
 <script>(async () => {{
-  const fonts = ['400 12px "Yearbook Radio Canada"', '600 12px "Yearbook Radio Canada"', '400 12px "Yearbook Literata"', 'italic 400 12px "Yearbook Literata"'];
+  const fonts = ['400 12px "Yearbook Sans"', '600 12px "Yearbook Sans"', '400 12px "Yearbook Serif"', 'italic 400 12px "Yearbook Serif"'];
   await Promise.all(fonts.map((f) => document.fonts.load(f, 'aáñ«»—').catch(() => 0)));
+  Yearbook.tones = Yearbook.tonesIn({theme});
   const made = await Yearbook.compose({data}, {{ host: document.getElementById('book'), src: (p) => {json.dumps(pictures)} + '/' + p.file }});
   await Promise.all([...document.images].map((i) => i.decode().catch(() => 0)));
   document.documentElement.dataset.pages = made.pages.length;

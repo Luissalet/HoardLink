@@ -3,7 +3,7 @@
 @page { size: 170mm 240mm; margin: 0; }
 .yb-host, .yb-flow {
   --paper: #fbfaf6; --ink: #23211d; --ink-2: #5d5850; --ink-3: #6f6a61; --rule: #d9d4c8; --cloth: #26382f;
-  --serif: "Yearbook Literata", "Literata", Georgia, serif; --sans: "Yearbook Radio Canada", "Radio Canada", "Segoe UI", sans-serif;
+  --serif: "Yearbook Serif", "Source Serif 4", Georgia, serif; --sans: "Yearbook Sans", "Source Sans 3", "Segoe UI", sans-serif;
   color: var(--ink); font-family: var(--sans); font-variant-numeric: lining-nums; text-rendering: geometricPrecision; font-kerning: normal;
 }
 .yb-host *, .yb-flow * { box-sizing: border-box; margin: 0; padding: 0; }

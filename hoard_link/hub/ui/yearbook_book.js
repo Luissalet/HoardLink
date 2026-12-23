@@ -101,7 +101,7 @@
         const y = top + n * band + band * .66, live = r.values.map((v, i) => (v ? i : -1)).filter((i) => i >= 0);
         if (!live.length) return;
         const first = live[0], last = live.at(-1), end = r.ended ? columns.findIndex((c) => c.key === r.ended) : -1;
-        const g = s("g", { class: "yb-ribbon", style: `--tone:var(--hoard-tono-${r.app}, var(--hoard-tinta-3))` });
+        const g = s("g", { class: "yb-ribbon", style: `--tone:${window.Yearbook.tones[r.app] || toneOf(r.app)}` });
         const from = r.before ? -bleed : x(first) - step * .3, open = r.state === "open";
         g.append(s("line", { x1: from, x2: x(last), y1: y, y2: y, class: "yb-hair" }));
         if (open && last < columns.length - 1) g.append(s("line", { x1: x(last), x2: width + bleed, y1: y, y2: y, class: "yb-hair yb-dots" }));
@@ -486,5 +486,8 @@
     return root;
   }
 
-  window.Yearbook = { compose, flow, rowsFor };
+  // Each app's band has its own colour: the accent the shared theme gives it, or one from its name when the theme has none.
+  const toneOf = (app) => { let n = 7; for (const c of String(app)) n = (n * 31 + c.charCodeAt(0)) % 360; return `oklch(.74 .08 ${n})`; };
+  const tonesIn = (css) => Object.fromEntries([...css.matchAll(/html\[data-hoard-app="([^"]+)"\]\s*\{[^}]*?--hoard-accent:\s*([^;}]+)/g)].map((m) => [m[1], m[2].trim()]));
+  window.Yearbook = { compose, flow, rowsFor, tonesIn, tones: {} };
 })();

@@ -162,6 +162,10 @@
       outs.textContent = tr(`Quitado: ${data.out.length}`, `Taken out: ${data.out.length}`);
       outs.hidden = !data.out.length;
       hold(null);
+      if (!Object.keys(window.Yearbook.tones).length) {
+        window.Yearbook.tones = window.Yearbook.tonesIn(await fetch("/ui/hoard-theme.css").then((r) => r.text()).catch(() => ""));
+        if (!alive || mine !== turn) return;
+      }
       table.hidden = index.hidden = narrow.matches; scroll.hidden = !narrow.matches;
       if (narrow.matches) {
         const top = scroll.scrollTop;

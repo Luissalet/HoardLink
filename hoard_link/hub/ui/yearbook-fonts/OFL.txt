@@ -1,5 +1,5 @@
-Radio Canada: Copyright 2017 The Radio-Canada Project Authors (https://github.com/cbcrc/radiocanadafonts)
-Literata: Copyright 2017 The Literata Project Authors (https://github.com/googlefonts/literata)
+Yearbook Sans is a cut of Source Sans 3: Copyright 2010-2020 Adobe (http://www.adobe.com/), with Reserved Font Name 'Source'.
+Yearbook Serif is a cut of Source Serif 4: Copyright 2014 The Source Serif 4 Project Authors (https://github.com/adobe-fonts/source-serif)
 
 This Font Software is licensed under the SIL Open Font License, Version 1.1.
 This license is copied below, and is also available with a FAQ at:

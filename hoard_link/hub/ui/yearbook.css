@@ -1,9 +1,10 @@
 /* Hoard Hub — the yearbook on the screen: choosing what counts, and leafing through the book. The book itself is in
    yearbook_book.css; this is the table it lies on. */
-@font-face { font-family: "Yearbook Radio Canada"; src: url("/ui/yearbook-fonts/radio-canada-400.woff2") format("woff2"); font-weight: 400; }
-@font-face { font-family: "Yearbook Radio Canada"; src: url("/ui/yearbook-fonts/radio-canada-600.woff2") format("woff2"); font-weight: 600; }
-@font-face { font-family: "Yearbook Literata"; src: url("/ui/yearbook-fonts/literata-400.woff2") format("woff2"); font-weight: 400; }
-@font-face { font-family: "Yearbook Literata"; src: url("/ui/yearbook-fonts/literata-400-italic.woff2") format("woff2"); font-weight: 400; font-style: italic; }
+@font-face { font-family: "Yearbook Sans"; src: url("/ui/yearbook-fonts/source-sans-400.woff2") format("woff2"); font-weight: 400; }
+@font-face { font-family: "Yearbook Sans"; src: url("/ui/yearbook-fonts/source-sans-600.woff2") format("woff2"); font-weight: 600; }
+@font-face { font-family: "Yearbook Serif"; src: url("/ui/yearbook-fonts/source-serif-400.woff2") format("woff2"); font-weight: 400; }
+@font-face { font-family: "Yearbook Serif"; src: url("/ui/yearbook-fonts/source-serif-400-italic.woff2") format("woff2"); font-weight: 400; font-style: italic; }
+html { accent-color: var(--hoard-accent); }
 html, body { height: 100%; margin: 0; }
 .yk { height: 100%; display: flex; flex-direction: column; background: var(--hoard-surface); color: var(--text); }
 .yk [hidden] { display: none !important; }

@@ -335,5 +335,7 @@ def test_printed_with_every_page_whole(tmp_path):
         assert int(tab.evaluate("document.documentElement.dataset.pages")) % 2 == 0
         cut = tab.evaluate("[...document.querySelectorAll('.yb-body')].filter((n) => n.scrollHeight - n.clientHeight > 2 && !n.closest('.yb-cover')).length")
         listed = tab.evaluate("[...document.querySelectorAll('.yb-contents li')].map((n) => n.innerText.replace(/\\s+/g, ' '))")
+        bands = tab.evaluate("[...new Set([...document.querySelectorAll('.yb-band')].map((n) => getComputedStyle(n).fill))]")
         browser.close()
+    assert len(bands) > 3 and not any(b in ("rgb(0, 0, 0)", "none") for b in bands)          # each app in its colour, never black
     assert cut == 0 and any(x.startswith("Lisboa ") and x.split()[-1].isdigit() for x in listed)
