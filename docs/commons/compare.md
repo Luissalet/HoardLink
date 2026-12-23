@@ -49,8 +49,8 @@ document page by page, B shows the page of before in its place.
 - **`<hoard-proposal>` and the Hub's review**: what changes inside an item, a table or a long text is listed one by one, pictures and solids
   proposed as files are compared, and «Compare» opens the window, where only some of it can be kept: the mix takes the place of the change
   (`POST …/<id>/changes`) and is kept.
-- **The desk's time bar**: on an earlier day things look as they were, when their app or the Hub kept that revision, and «See what changed» compares with now.
-- **What the agents did** (`#hub/changes`): a thing the Hub had seen before those changes is compared with now.
+- **The Desk**: the earlier states of a thing are in its **More**.
+- **What the agents did** (`#hub/changes`): **Compare** on each change opens it in a window, and the whole thing before and now when the Hub had seen it before.
 
 ## The changes as data
 

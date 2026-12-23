@@ -119,7 +119,8 @@ function line(change) {
   const label = undo ? tr('Rehacer', 'Redo') : change.state === 'partly' ? tr('Deshacer el resto', 'Undo the rest') : tr('Deshacer', 'Undo');
   const item = node('li', over ? 'is-over' : '', node('div', 'pg-line',
     node('div', 'pg-title', el('b', '', undo ? tr('Se deshizo', 'It was undone') : reasonOf(change)), el('small', '', facts)),
-    node('div', 'pg-actions', over ? el('span', 'chip', undo ? tr('Rehecho', 'Redone') : tr('Deshecho', 'Undone')) : change.undo === 'no' ? null : button(label, () => preview({ids: [change.id]}), 'ghost small'))));
+    node('div', 'pg-actions', change.steps.length ? button(tr('Comparar', 'Compare'), () => import('/ui/compare_dialog.js').then(page => page.compareChange(change, change.things.map(one => one.title).filter(Boolean).join(', ') || reasonOf(change))).catch(error => notice(String(error.message || error), {bad: true})), 'ghost small') : null,
+      over ? el('span', 'chip', undo ? tr('Rehecho', 'Redone') : tr('Deshecho', 'Undone')) : change.undo === 'no' ? null : button(label, () => preview({ids: [change.id]}), 'ghost small'))));
   item.append(...steps(change));
   if (change.count > change.steps.length) item.append(node('div', 'pg-actions', button(tr(`Ver los ${change.count}`, `See all ${change.count}`), async target => {
     const whole = await api('/api/changes/one?id=' + encodeURIComponent(change.id));
