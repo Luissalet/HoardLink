@@ -148,7 +148,6 @@ def test_browser_preserves_draft_revision_and_rejects_racing_submit(tmp_path, la
                     api: async (path,body) => (await fetch(path, body ? {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)} : {})).json()
                   }, register: (name,facet) => window.fixtureFacet=facet};
                 }""", language)
-                page.add_script_tag(content=(source.parent / "pulse.js").read_text(encoding="utf-8"))
                 page.add_script_tag(content=source.read_text(encoding="utf-8"))
                 page.evaluate("async () => {window.fixtureFacet.mount(document.getElementById('root')); await window.fixtureFacet.load();}")
                 page.locator(".ag-card").click()

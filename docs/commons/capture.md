@@ -67,8 +67,7 @@ can only leave an entry waiting; the answer is `303 /capture?id=…`, or `/captu
 
 Events: `capture.waiting {id, title, what}`, `capture.placed {id, title, app, uri, auto, things}`.
 Tools: `hub_capture`, `hub_captures`, `hub_capture_place`, `hub_capture_undo`, `hub_capture_join`, `hub_capture_habits`.
-In a page of the Hub: `import {capture, open, count} from '/ui/capture.js'`, or `window.HubCapture`; `capture` takes files, a
-`DataTransfer`, `{text}` or `{url}`. Any element with `data-hub-capture` opens the panel and shows the count in its `.cuenta`.
+In the Hub it is the page **Capture** of the Inbox (`ui/capture_page.js`), and it is also reached from Ctrl K, with what has been written there.
 
 ## How it decides
 

@@ -41,8 +41,7 @@ A Hub that starts on the PC while the family is away does not open its copy of t
 `travel_front.py` is the door: it answers for the Hub and for each app on its own port of the Spark's private name
 (`https://<spark>.<tailnet>.ts.net:8810`, `:5182`…, published with `tailscale serve`, never on the internet). It tells each app that
 the request comes from its own page and turns every `http://127.0.0.1:<port>` that an app writes into the address that works from
-outside. Streams, WebSockets and uploads pass as they come. A stopped app starts when it is opened. On a phone the apps open inside
-the Desk, with a way back (`ui/away.js`). Reading without coverage and sending later is [offline](commons/offline.md).
+outside. Streams, WebSockets and uploads pass as they come. A stopped app starts when it is opened. Reading without coverage and sending later is [offline](commons/offline.md).
 
 An app with a window of its own has no page for a phone. Writer runs on the Spark without a screen and the door shows its window
 (`travel_screen.py`, `travel_screen.html`): laid out for the size of the phone, touched with the finger and written in with the

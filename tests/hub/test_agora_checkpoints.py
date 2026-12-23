@@ -443,7 +443,6 @@ def test_headless_browser_task_drawer_and_live_warning_refresh(tmp_path, languag
                     L: labels => labels[language], fmtWhen: () => '08-10 12:00', toast: () => {},
                     api: async path => (await fetch(path)).json()}, register: (name,facet) => window.fixtureFacet=facet};
                 }""", language)
-                page.add_script_tag(content=(source.parent / "pulse.js").read_text(encoding="utf-8"))
                 page.add_script_tag(content=source.read_text(encoding="utf-8"))
                 page.evaluate("async () => {window.fixtureFacet.mount(document.getElementById('root')); await window.fixtureFacet.load();}")
                 page.locator(".ag-card").click()

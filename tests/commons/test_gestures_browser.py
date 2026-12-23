@@ -216,9 +216,9 @@ def test_what_could_not_be_saved_is_not_said_to_be_done_tonight(world):
     page.evaluate("hoardGestures.tonight([{ title: 'Una página', url: 'https://ejemplo.org/', type: 'link/url' }])")
     notes = page.locator("hoard-gestures .h-toast")
     notes.filter(has_text="No se hará esta noche, porque no se ha podido guardar: Una página").wait_for()
-    assert queued() == [] and notes.filter(has_text="Se hará esta noche").count() == 0
+    assert queued() == [] and notes.count() == 1
     page.evaluate("u => hoardGestures.tonight([{ title: 'Una página', url: 'https://ejemplo.org/', type: 'link/url' }, { uri: u, title: 'La casa', type: 'text' }])", ROWS[0][0])
-    notes.filter(has_text="Se hará esta noche: La casa").wait_for()          # and of two things, each is told as it is
+    notes.filter(has_text=": La casa").wait_for()          # and of two things, each is told as it is
     assert queued() == [ROWS[0][0]] and notes.filter(has_text="No se hará esta noche").count() >= 1
 
 

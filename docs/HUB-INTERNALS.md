@@ -160,9 +160,8 @@ Clients can request a small app icon with `GET /api/apps/<id>/icon?size=64`
 or `size=128`. The latter is shared by the Hub's cards and lists. The Hub
 revalidates thumbnails by icon revision. Omitting `size` returns the original.
 
-The Applications page keeps next to its title the quick actions and «…»
-(`ui/apps_more.js`): start all, stop all, read the folders again, yesterday's
-versions, restore at startup, the last restore, and restart or stop the Hub.
+The Applications page keeps next to its title: start all, stop all and read the
+folders again. Restore at startup and restart or stop the Hub are on the page.
 Stopping everything asks first, whoever presses it (`window.hubBatch`), and so
 do the two of the Hub: stopped, it is gone from the phone too and only starts
 from the PC. The line of the last restore shows by itself only while it runs or

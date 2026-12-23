@@ -59,7 +59,7 @@ Conexiones y motores aparecen antes de GPU, reservas y carriles en **Sistema →
 
 ## Interiores y lectura
 
-Todas las pantallas usan el tema de la familia (`hoard_link/ui/hoard-theme.css`), oscuro o claro, elegido arriba a la derecha y recordado en este navegador. `system.css` viste las pantallas anteriores: líneas en vez de cajas, las teclas de una fila sin relieve hasta que se señala y una sola tecla encendida por pantalla. Las hojas propias de cada pantalla están en `@layer system` y solo colocan.
+Todas las pantallas usan el tema de la familia (`hoard_link/ui/hoard-theme.css`), oscuro o claro, elegido arriba a la derecha y recordado en este navegador. Las páginas hechas con `page_parts.js` se visten con `pages.css`; las que se abren fuera del Hub, con `look.css`.
 
 Trabajos y avisos redistribuyen acciones, fecha y metadatos bajo el contenido cuando falta anchura. Chats coloca el mensaje bajo autor y fecha en móvil, y mantiene las conexiones dentro del desplegable **Fuentes y conexiones** para dejar el historial como zona de lectura. Las referencias usan botones accesibles para los resultados y extremos de una relación; búsqueda y URI largas se ajustan al ancho disponible. Sesiones de agente y reservas distribuyen sus datos sin imponer una fila rígida. A 1400px o menos, repositorios y auditoría pasan de tabla a registros con etiquetas procedentes de sus cabeceras; los registros usan tres columnas y, hasta 760px, dos. El detalle de repositorio conserva el desplazamiento del diálogo, con texto que puede envolver; en móvil apila título y acciones, con controles de al menos 44px. Las fuentes desactivadas de Chats conservan sus controles legibles y explican el estado con texto; los resúmenes y motivos de sesiones usan 14px.
 

@@ -167,7 +167,7 @@ def wait_for(pred: Callable[[], Any], timeout: float = 5.0, step: float = 0.02) 
 
 
 #: What a page asks for that a Hub of the tests does not have (the night needs Faustus): the browser logs the answer.
-ABSENT_HERE = ("/api/night", "/ui/away.js", "/manifest.webmanifest")
+ABSENT_HERE = ("/api/night", "/manifest.webmanifest")
 
 
 def watch_console(page) -> list[str]:

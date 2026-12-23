@@ -23,19 +23,18 @@ from hoard_link.hub.server import make_server
 def navigate_hub(page, route):
     """Use the visible navigation while retaining mounted editors and drafts."""
     if route == 'agora':
-        page.locator('.mz-secc a[href="#hub/projects"]').click()
+        page.locator('#hub-navigation a[href="#hub/projects"]').click()
         page.locator('.hub-project-open').first.click()
         page.locator('.hub-project-agora').click()
         return
     if route == 'today':
-        page.locator('.mz-secc a[href="#hub/today"]').click()
-        page.locator('#ag .cl-nav').wait_for()
+        page.locator('#hub-sidebar-note a').click()
+        page.locator('.hub-help a[href="#hub/today"]').click()
         return
-    # The section first, then its page: in its column, or from inside Shortcuts for the rules and the schedules.
-    section = {'rules': 'shortcuts', 'jobs': 'shortcuts', 'mailgate': 'pending_decisions', 'chats': 'pending_decisions', 'notify': 'pending_decisions'}.get(route, route)
-    page.locator('.mz-secc a[href="#hub/' + section + '"]').click()
-    if section != route:
-        page.locator(('.at-pie' if section == 'shortcuts' else '#hub-navigation') + ' a[href="#hub/' + route + '"]').click()
+    group = {'rules':'automation','jobs':'automation','mailgate':'communication','chats':'communication','notify':'communication'}.get(route, route)
+    page.locator('#hub-navigation a[href="#hub/' + group + '"]').click()
+    if group != route:
+        page.locator('.hub-local-nav a[href="#hub/' + route + '"]').click()
 
 
 
@@ -94,8 +93,7 @@ def test_info_panel_and_common_launcher(private_host):
     from hoard_link.copilot_launcher import LAUNCHER_JS
     from hoard_link.app_bridge import BRIDGE_JS
     assert request(hub,'/api/copilot/launcher.js').read()==(LAUNCHER_JS + "\n" + BRIDGE_JS).encode()
-    with request(hub,'/') as response:assert b'/ui/shell.js' in response.read()
-    with request(hub,'/ui/shell.js') as response:assert b"'copilot.js'" in response.read()
+    with request(hub,'/') as response:assert b'/ui/copilot.js' in response.read()
 
 
 def test_native_json_origin_and_stream_header(private_host):
@@ -347,7 +345,7 @@ def test_native_facet_forms_keep_pending_fields_and_save_only_changes(private_ho
                 cfg=json.load(response);assert cfg['rate_per_app']==33 and cfg['channels']['ntfy']['topic']=='pending-topic'
             page.locator('.nt-settings').click()
             navigate_hub(page, 'today')
-            page.locator('#ag [data-share="feeds"]').click();page.locator('.cl-mas-op summary').click()
+            page.locator('.today-head').get_by_role('button',name='Calendar',exact=True).click()
             folder=page.locator('.today-ics input[name="export_path"]');folder.fill(str(tmp_path/'pending-export'))
             page.evaluate('()=>window.calendarInput=document.querySelector(".today-ics input[name=export_path]")')
             with request(hub,'/api/today/ics/config',{'lan_port':0}) as response:assert json.load(response)['ok']
@@ -362,7 +360,7 @@ def test_native_facet_forms_keep_pending_fields_and_save_only_changes(private_ho
                 page.locator('.today-ics').get_by_role('button',name='Save',exact=True).click()
             assert saved.value.json()['ok']
             with request(hub,'/api/today/ics') as response:assert json.load(response)['export_path']==str(tmp_path/'pending-export')
-            page.locator('.cl-x').click();navigate_hub(page, 'apps')
+            page.locator('.today-head').get_by_role('button',name='Calendar',exact=True).click()
             page.locator('#sphere-chip').click();page.locator('.sphere-menu [data-action="configure"]').click()
             english=page.locator('#spheres-dialog').get_by_label('Name (English)',exact=True)
             english.fill('Pending personal name')
@@ -435,12 +433,11 @@ def test_active_modal_and_top_editors_win_without_losing_background_forms(privat
             # Only the current surface enters context; hidden drafts survive navigation.
             navigate_hub(page, 'today')
             assert page.locator('#family-panel').evaluate('(panel)=>panel.hidden')
-            page.locator('#ag [data-share="feeds"]').click();page.locator('.cl-mas-op summary').click()
+            page.locator('.today-head').get_by_role('button',name='Calendar',exact=True).click()
             folder=page.locator('.today-ics input[name="export_path"]');folder.fill(str(tmp_path/'pending-calendar'))
             calendar=page.evaluate('async()=>await window.hoardCopilot.context()')
             assert calendar['view']['section']=='today' and calendar['active_objects']==[]
             assert {form['kind'] for form in calendar['editor']['forms']}=={'calendar_config'}
-            page.keyboard.press('Escape');page.locator('.mz-dlg').wait_for(state='detached')
             navigate_hub(page, 'mailgate')
             page.locator('#tab-mailgate').get_by_role('button',name='Settings',exact=True).click()
             page.locator('.mg-form input[name="owner"]').fill('Other pending editor')
@@ -459,5 +456,5 @@ def test_active_modal_and_top_editors_win_without_losing_background_forms(privat
             assert mixed['view']['section']=='spheres' and mixed['active_objects'][0]['object_id']=='personal'
             assert {form['kind'] for form in mixed['editor']['forms']}=={'spheres'}
             page.locator('#spheres-dialog .sp-close').click()
-            assert alpha.is_checked()
+            assert alpha.is_checked() and folder.input_value()==str(tmp_path/'pending-calendar')
         finally:context.close()
