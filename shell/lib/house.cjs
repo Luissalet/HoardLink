@@ -24,9 +24,9 @@ class House {
     this.once = new Once();
     this.acted = 0;                // when the person last asked for something in one of these windows
     const common = { acted: () => { this.acted = Date.now(); }, hub: this.hub, glass: this.glass, log: this.log, system: this.system, colours: () => this.window.colours, openExternal: this.openExternal };
-    this.palette = new Palette({ ...common, gone: () => this.once.again(), does: { waiting: () => this.waiting.open(), desk: () => this.open('#mesa'), note: (body) => this.keepNote(body), start: () => this.hub.start(), capture: () => this.capture?.open(), tray: () => this.edge.open() } });
+    this.palette = new Palette({ ...common, gone: () => this.once.again(), does: { waiting: () => this.waiting.open(), desk: () => this.open('#hub/home'), note: (body) => this.keepNote(body), start: () => this.hub.start(), capture: () => this.capture?.open(), tray: () => this.edge.open() } });
     this.edge = new Edge({ ...common, edge: () => this.now?.edge || 'off' });
-    this.waiting = new Panel({ ...common, icon: this.window.icon, spot: () => this.tray?.getBounds() || {}, does: { desk: () => this.open('#mesa'), palette: () => this.palette.press(), go: (url) => this.go(url) } });
+    this.waiting = new Panel({ ...common, icon: this.window.icon, spot: () => this.tray?.getBounds() || {}, does: { desk: () => this.open('#hub/home'), palette: () => this.palette.press(), go: (url) => this.go(url) } });
     this.pages = [this.palette.page, this.edge.page, this.edge.catcher, this.waiting.page];
     ipcMain.on('outside:say', (e, what, data) => { for (const page of this.pages) if (page.from(e.sender)) page.said(what, data); });
 

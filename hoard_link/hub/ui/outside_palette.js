@@ -80,7 +80,7 @@ G.provide('outside', async (text, things, signal) => {
   if (held && shell) rows.push({ id: 'tray', title: tr('Bandeja', 'Tray'), after: String(held), icon: 'tray', group: { es: 'A mano', en: 'At hand' }, keywords: 'llevar carry', run: () => say('tray') });
   rows.push(...things6);
   rows.push({ id: 'capture', title: tr('Capturar', 'Capture'), icon: 'plus', group: G.appName('hub'), keywords: 'foto pegar portapapeles archivo capture paste clipboard photo', run: () => (shell ? say('capture') : location.assign('/capture')) });
-  rows.push({ id: 'desk', title: tr('Abrir la Mesa', 'Open the Desk'), icon: 'app', group: G.appName('hub'), keywords: 'mesa hub inicio desk home', run: () => (shell ? say('desk') : location.assign('/')) });
+  rows.push({ id: 'desk', title: tr('Abrir el Hub', 'Open the Hub'), icon: 'app', group: G.appName('hub'), keywords: 'mesa hub inicio desk home', run: () => (shell ? say('desk') : location.assign('/')) });
   return rows;
 });
 let carried = null;            // what the tray had last: something new in it is said, when it was put there from here

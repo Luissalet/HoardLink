@@ -11,7 +11,7 @@ Four things that work in any program, with no window of the family in front: the
 
 ## Settings
 
-`<data>/outside.json`, also in **Settings** of the Hub. The shell reads it again when it changes.
+`<data>/outside.json`, also in **Help and settings** of the Hub. The shell reads it again when it changes.
 
 | Key | Values |
 |---|---|

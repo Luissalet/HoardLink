@@ -5,11 +5,11 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'self'">
 <title>Hoard</title>
 <style>
-  :root { --bg:#212120; --fg:#ecebe8; --fg2:#c2c1bd; --fg3:#acaba7; --line:rgba(255,255,255,.075); --well:rgba(255,255,255,.045); --amber:#ecb84f; color-scheme:dark }
-  :root.light { --bg:#ececea; --fg:#1c1d1c; --fg2:#4b4c4a; --fg3:#575855; --line:rgba(0,0,0,.085); --well:rgba(0,0,0,.05); --amber:#c58b18; color-scheme:light }
+  :root { --bg:#1c1a14; --fg:#ece9e1; --fg2:#bebbb4; --fg3:#a6a39b; --line:#433e35; --well:#24221b; --key:#2f2c25; --over:#38342b; --amber:#e2b24c; --ink:#1b1813; color-scheme:dark }
+  :root.light { --bg:#f6f3ec; --fg:#24211a; --fg2:#595346; --fg3:#6e675a; --line:#dcd4c4; --well:#ece7dc; --key:#fffdf8; --over:#ebe5d8; --amber:#8c600c; --ink:#fffdf8; color-scheme:light }
   * { box-sizing:border-box }
   html,body { height:100%; margin:0; overflow:hidden }
-  body { background:var(--bg); color:var(--fg); font:400 13px/20px "Radio Canada","Segoe UI Variable Text","Segoe UI",system-ui,sans-serif; font-variant-numeric:tabular-nums; -webkit-font-smoothing:antialiased; user-select:none }
+  body { background:var(--bg); color:var(--fg); font:400 13px/20px "Source Sans 3","Segoe UI Variable Text","Segoe UI",system-ui,sans-serif; font-variant-numeric:tabular-nums; -webkit-font-smoothing:antialiased; user-select:none }
   /* The shape of what is coming, still */
   .shape { position:fixed; inset:0 }
   .shape i { position:absolute; background:var(--well); border-radius:3px }
@@ -21,11 +21,9 @@
   #how { color:var(--fg2) } #how:empty, #log:empty { display:none }
   #log { margin:10px 0 0; padding:10px 12px; max-height:38vh; overflow:auto; background:var(--well); border-radius:5px; color:var(--fg2); font:400 12px/18px "Cascadia Mono",Consolas,ui-monospace,monospace; white-space:pre-wrap; user-select:text }
   #do { display:flex; gap:8px; margin-top:12px } #do:empty { display:none }
-  button { font:inherit; font-weight:500; height:28px; padding:0 12px; border:0; border-radius:5px; cursor:pointer; color:var(--fg); background:linear-gradient(#454543,#3a3a39); box-shadow:inset 0 1px 0 rgba(255,255,255,.13),0 0 0 1px rgba(0,0,0,.55),0 1px 1px rgba(0,0,0,.35) }
-  .light button { background:linear-gradient(#fff,#fdfdfc); box-shadow:inset 0 1px 0 #fff,0 0 0 1px rgba(0,0,0,.21) }
-  button:hover { box-shadow:inset 0 0 0 1px rgba(255,255,255,.13),inset 0 1px 0 rgba(255,255,255,.34),0 0 0 1px rgba(0,0,0,.55) }
-  button:active { background:#2a2a29 }
-  button.main { background:var(--amber); color:#1d1503; font-weight:600; box-shadow:inset 0 1px 0 rgba(255,255,255,.6),0 0 0 1px rgba(0,0,0,.5) }
+  button { font:inherit; font-weight:500; height:32px; padding:0 12px; border:1px solid var(--line); border-radius:8px; cursor:pointer; color:var(--fg); background:var(--key) }
+  button:hover { background:var(--over) }
+  button.main { background:var(--amber); border-color:transparent; color:var(--ink); font-weight:600 }
   button:focus-visible { outline:2px solid var(--amber); outline-offset:2px }
 </style>
 </head>

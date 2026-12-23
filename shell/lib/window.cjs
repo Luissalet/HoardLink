@@ -33,7 +33,7 @@ class AppWindow {
     Object.assign(this, options);
     this.stateFile = path.join(this.dataDir, 'hoard-window.json');
     this.state = readJson(this.stateFile);
-    this.colours = { bg: '#212120', fg: '#ecebe8', muted: '#c2c1bd', accent: '#ecb84f', ...(this.state.colours || {}) };
+    this.colours = { bg: '#1c1a14', fg: '#ece9e1', muted: '#bebbb4', accent: '#e2b24c', ...(this.state.colours || {}) };
     this.page = { header: this.state.header || 0, glass: Boolean(this.state.glass) };
     this.waiting = null;
     this.icon = this.args.icon && fs.existsSync(this.args.icon) ? nativeImage.createFromPath(this.args.icon) : null;
@@ -238,7 +238,7 @@ class AppWindow {
       const read = await this.view.webContents.executeJavaScript(`(() => {
         const cs = getComputedStyle(document.documentElement), v = (...names) => names.map((n) => cs.getPropertyValue(n).trim()).find(Boolean) || '';
         const meta = document.querySelector('meta[name="theme-color"]'), body = getComputedStyle(document.body || document.documentElement).backgroundColor;
-        return { bg: v('--hoard-base', '--hoard-deep') || (meta && meta.content) || body || '', fg: v('--hoard-tinta', '--hoard-text'), muted: v('--hoard-tinta-2', '--hoard-text-muted'), accent: v('--hoard-acento', '--hoard-accent') };
+        return { bg: v('--hoard-deep', '--hoard-base') || (meta && meta.content) || body || '', fg: v('--hoard-text', '--hoard-tinta'), muted: v('--hoard-text-muted', '--hoard-tinta-2'), accent: v('--hoard-accent', '--hoard-acento') };
       })()`, true);
       const got = Object.fromEntries(Object.entries(read).map(([k, v]) => [k, toHex(v)]).filter(([, v]) => v));
       if (Object.entries(got).every(([k, v]) => this.colours[k] === v)) return;

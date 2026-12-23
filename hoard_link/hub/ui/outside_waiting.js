@@ -10,7 +10,7 @@ let rows = []; let at = 0; let asking = null; let busy = false; let last = null;
 const head = el('header.ow-cab', null, el('b', null, tr('Lo que espera', 'What waits')), el('span.t3', { id: 'n' }), el('span.crece'));
 const list = el('div.ow-l', { role: 'listbox', tabindex: '-1', 'aria-label': tr('Lo que espera', 'What waits') });
 const button = (label, run, cls = '', keys = '') => el('button.h-btn' + cls, { type: 'button', title: keys || null, onclick: (e) => { e.stopPropagation(); run(e); } }, label);
-const foot = el('footer.ow-pie', null, button(tr('Abrir la Mesa', 'Open the Desk'), () => (shell ? say('desk') : location.assign('/')), '.h-btn-0'), button(tr('Buscar o hacer', 'Search or do'), () => (shell ? say('palette') : location.assign('/outside/palette')), '.h-btn-0'));
+const foot = el('footer.ow-pie', null, button(tr('Abrir el Hub', 'Open the Hub'), () => (shell ? say('desk') : location.assign('/')), '.h-btn-0'), button(tr('Buscar o hacer', 'Search or do'), () => (shell ? say('palette') : location.assign('/outside/palette')), '.h-btn-0'));
 main.append(head, list, foot);
 
 /** How each kind is taken back, by whoever has it. */

@@ -1,8 +1,34 @@
 /* Hoard Hub: the small windows outside the Hub's own (outside.html). Each fills its window: the window has the corners, the
    shadow and, on Windows 11, the glass. */
 html,body{margin:0;height:100%;overflow:hidden}
-:root[data-outside]{--hoard-alto:28px;--hoard-fila:30px}
-body{background:var(--hoard-alza)}
+/* The look of the Hub (hoard-theme.css, design-system.css), under the names that the shared windows use (gestures.js) */
+:root[data-outside][data-theme=light] {
+  --hoard-deep: #f6f3ec;
+  --hoard-sunken: #ece7dc;
+  --hoard-surface: #fffdf8;
+  --hoard-elevated: #f2eee5;
+  --hoard-hover: #ebe5d8;
+  --hoard-border: #dcd4c4;
+  --hoard-border-hover: #b5ab96;
+  --hoard-text: #24211a;
+  --hoard-text-muted: #595346;
+  --hoard-text-dim: #6e675a;
+  --hoard-accent: #8c600c;
+  --hoard-accent-strong: #714d08;
+  --hoard-accent-dim: #a87618;
+  --hoard-accent-ink: #fffdf8;
+  --hoard-accent-rgb: 140, 96, 12;
+  --hoard-accent-soft: rgba(140, 96, 12, 0.11);
+  --hoard-accent-line: rgba(140, 96, 12, 0.34);
+  --hoard-shadow: 0 10px 30px rgba(60, 46, 18, 0.16);
+}
+:root[data-outside],body.raiz{--hoard-alto:30px;--hoard-fila:32px;--hoard-r1:4px;--hoard-r2:7px;--hoard-r3:8px;--hoard-r4:10px;
+  --hoard-base:var(--hoard-surface);--hoard-panel:var(--hoard-surface);--hoard-alza:var(--hoard-surface);--hoard-pozo:var(--hoard-sunken);--hoard-campo:var(--hoard-sunken);--hoard-tecla:var(--hoard-elevated);--hoard-tecla-alta:var(--hoard-hover);
+  --hoard-tinta:var(--hoard-text);--hoard-tinta-2:var(--hoard-text-muted);--hoard-tinta-3:var(--hoard-text-dim);--hoard-linea:var(--hoard-border);--hoard-linea-suave:var(--hoard-border);--hoard-borde:var(--hoard-border);
+  --hoard-acento:var(--hoard-accent);--hoard-acento-alto:var(--hoard-accent-strong);--hoard-acento-tinta:var(--hoard-accent);--hoard-sobre-acento:var(--hoard-accent-ink);--hoard-acento-velo:var(--hoard-accent-soft);--hoard-elegido:var(--hoard-accent-soft);
+  --hoard-sans:var(--hoard-font-sans);--hoard-serif:var(--hoard-font-serif);--hoard-cristal-denso:color-mix(in srgb,var(--hoard-surface) 72%,transparent)}
+body{display:block;background:var(--hoard-surface);color:var(--hoard-text);font-family:var(--hoard-font-sans)}
+[data-outside]:is([data-outside=palette],[data-outside=tray])[data-hoard-glass] body{background:transparent}
 #outside{position:fixed;inset:0;display:flex;flex-direction:column}
 #outside:empty{display:none}
 [data-outside] .hub-session-recovery{position:fixed;z-index:9;inset:auto 8px 8px}

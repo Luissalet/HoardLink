@@ -3,6 +3,7 @@
 import * as G from '/api/family/gestures.js';
 
 export const shell = window.hoardOutside || null;
+document.adoptedStyleSheets = [...document.adoptedStyleSheets, G.look];       // buttons, rows and fields, for what is drawn outside the layer
 export const es = () => G.lang() === 'es';
 export const tr = (spanish, english) => (es() ? spanish : english);
 export const say = (what, data = {}) => shell?.say(what, data);
@@ -20,19 +21,13 @@ export async function layer() {
 /** Our own rules inside that layer, and the glass of the window. */
 export function dress({ host, raiz }, css) {
   const sheet = new CSSStyleSheet();
-  sheet.replaceSync('.raiz{--hoard-alto:28px;--hoard-fila:30px}' + css);                // small, but no phone
+  const same = [...document.styleSheets].flatMap((x) => { try { return [...x.cssRules]; } catch { return []; } }).find((r) => r.selectorText?.includes('body.raiz'))?.style.cssText || '';
+  sheet.replaceSync(`.raiz{${same}}` + css);                // the same look inside
   host.shadowRoot.adoptedStyleSheets = [...host.shadowRoot.adoptedStyleSheets, sheet];
   const glass = () => { const g = document.documentElement.dataset.hoardGlass; if (g) raiz.dataset.hoardGlass = g; else delete raiz.dataset.hoardGlass; };
   glass();
   new MutationObserver(glass).observe(document.documentElement, { attributes: true, attributeFilter: ['data-hoard-glass'] });
 }
-/** The theme of the system, while nobody chose one in the Hub. */
-matchMedia('(prefers-color-scheme: light)').addEventListener('change', (e) => {
-  let chosen = null;
-  try { chosen = localStorage.getItem('hub.theme.auto') === '1' ? null : localStorage.getItem('hub.theme'); } catch { /* the system's */ }
-  if (chosen) return;
-  if (e.matches) document.documentElement.dataset.theme = 'light'; else delete document.documentElement.dataset.theme;
-});
 addEventListener('storage', (e) => {
   if (e.key === 'hub.theme') { if (e.newValue === 'light') document.documentElement.dataset.theme = 'light'; else delete document.documentElement.dataset.theme; }
   if (e.key === 'hub.lang' && e.newValue) location.reload();
