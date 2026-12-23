@@ -42,33 +42,30 @@ def test_palette_keep_alive_theme_and_scale(tmp_path, width, monkeypatch):
                 page = browser.new_page(viewport={'width': width, 'height': 844}, locale='es-ES')
                 errors = []
                 page.on('pageerror', lambda error: errors.append(str(error)))
-                base = hub.config.url
                 page.goto(ui_url(hub, '/#hub/apps'))
                 page.locator('#grid .card').first.wait_for()
-                palette = page.locator('.h-paleta')
-                def ask(text):
-                    page.keyboard.press('Control+k')
-                    palette.locator('input').wait_for()
-                    page.keyboard.type(text)
-                # Next to the title, what is done every day; the rest behind «…», and what stops everything asks first.
-                assert page.locator('#hub-page-actions button').count() == 2
-                posted = []
+                # Type scale: the title and body read the scale tokens.
+                assert page.locator('#hub-page-title').evaluate('e => getComputedStyle(e).fontSize') == '25px'
+                assert page.evaluate("getComputedStyle(document.documentElement).getPropertyValue('--hub-fs-3').trim()") == '16px'
+                # Page actions sit next to the title.
+                for button in ('#btn-start-all', '#btn-stop-all', '#btn-rescan'):
+                    assert page.locator('#hub-page-actions ' + button).count() == 1
+                # What stops everything asks first, and «Cancel» stops nothing.
+                posted, asked = [], []
                 page.on('request', lambda r: posted.append(r.url) if r.method == 'POST' else None)
-                page.locator('#hub-apps-more').click()
-                rows = page.locator('.mz-menu [role=menuitem]')
-                assert [r.split('\n')[0] for r in rows.all_inner_texts()][:5] == ['Arrancar todo', 'Parar todo', 'Reescanear las carpetas', 'Versiones de ayer', 'Restaurar las apps al iniciar']
-                rows.nth(1).click()
-                question = page.locator('.mz-dlg [role=dialog]')
-                question.get_by_text('Las apps no vuelven hasta que las arranques').wait_for()
-                assert page.evaluate("document.activeElement.textContent") == 'Cancelar'
-                page.keyboard.press('Enter')
-                question.wait_for(state='detached')
+                page.on('dialog', lambda d: (asked.append(d.message), d.dismiss()))
+                page.locator('#hub-page-actions #btn-stop-all').click()
+                page.wait_for_timeout(300)
+                assert len(asked) == 1 and 'Las apps no vuelven hasta que las arranques' in asked[0]
                 assert not [u for u in posted if 'stop-all' in u or 'lifecycle' in u]
-                assert page.locator('#hub-restore-line').is_hidden()
                 # Quick actions: keep an app alive from the palette.
-                ask('>mantener viva palette-app')
-                palette.locator('[role=option]', has_text='Mantener viva').click()
-                palette.wait_for(state='detached')
+                page.keyboard.press('Control+k')
+                page.locator('#hub-palette[open]').wait_for()
+                page.keyboard.type('>palette-app')
+                assert page.locator('#hub-palette .hub-palette-modes [aria-pressed="true"]').get_attribute('data-mode') == 'actions'
+                keep_action = page.locator('#hub-palette .hub-palette-item', has_text='Mantener viva')
+                keep_action.click()
+                page.wait_for_function('() => document.querySelector("#hub-palette") && !document.querySelector("#hub-palette").open')
                 card = page.locator('#grid .card', has=page.get_by_role('heading', name="Palette-App's Hoard"))
                 card.locator('.keep-badge').wait_for(state='visible')
                 assert 'palette-app' in keepalive.apps()
@@ -76,30 +73,34 @@ def test_palette_keep_alive_theme_and_scale(tmp_path, width, monkeypatch):
                 assert hub.get('manual-app').launchable
                 assert not hub.get('legacy-app').launchable
                 for app_id in ('manual-app', 'legacy-app'):
-                    ask('>' + app_id)
-                    palette.locator('[role=option]', has_text='Ver registro de').wait_for()
-                    assert palette.locator('[role=option]', has_text='Mantener viva').count() == 0
+                    page.keyboard.press('Control+k')
+                    page.keyboard.type('>' + app_id)
+                    assert page.locator('#hub-palette .hub-palette-item', has_text='Ver registro de').count() == 1
+                    assert keep_action.count() == 0
                     page.keyboard.press('Escape')
-                    palette.wait_for(state='detached')
-                # A page, by its name.
-                ask('copias')
-                palette.locator('[role=option][aria-selected=true]', has_text='Copias').wait_for()
+                # Go-to mode reaches a tab.
+                page.keyboard.press('Control+k')
+                page.keyboard.type('copias')
                 page.keyboard.press('Enter')
                 page.wait_for_url('**/#hub/backups')
                 # Theme: light from the palette, kept after a reload.
-                ask('>tema claro')
-                palette.locator('[role=option][aria-selected=true]', has_text='tema claro').wait_for()
+                page.keyboard.press('Control+k')
+                page.keyboard.type('>tema claro')
                 page.keyboard.press('Enter')
-                page.wait_for_function("document.documentElement.dataset.theme === 'light'")
                 assert page.evaluate('document.documentElement.dataset.hubTheme') == 'light'
                 page.reload()
                 assert page.evaluate('document.documentElement.dataset.hubTheme') == 'light'
-                assert page.evaluate("document.documentElement.dataset.theme") == 'light'
-                # The pages of the section: a column beside the screen, a strip on a phone.
-                page.goto(base + '/#hub/backups')
-                pages = page.locator('#hub-navigation a.h-fila' if width > 760 else '#hub-context-tools option')
-                pages.first.wait_for(state='attached')
-                assert {'Estado', 'Copias', 'Eventos', 'Ajustes'} <= {x.strip() for x in pages.all_text_contents()}
+                assert page.evaluate("getComputedStyle(document.body).backgroundColor") == 'rgb(246, 243, 236)'
+                # The other pages of the section can be reached at any width.
+                pages = page.locator('#hub-tabs a, #hub-tabs button, #hub-tabs option, #hub-context-tools a, #hub-context-tools button, #hub-context-tools option')
+                assert {'Copias', 'Eventos'} <= {x.strip() for x in pages.all_text_contents()}
+                if width > 900:
+                    labels = page.locator('.hub-nav-label').all_inner_texts()
+                    assert [x.strip().lower() for x in labels] == ['tu espacio', 'herramientas', 'entorno']
+                else:
+                    assert not page.locator('#hub-navigation').is_visible()
+                    page.locator('#hub-menu-toggle').click()
+                    assert page.locator('.hub-nav-group').first.is_visible()
                 assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
                 assert not errors, errors
             finally:

@@ -35,6 +35,7 @@
       login_group: "Start at Windows login", login_on: "Starts at Windows login", login_off: "Disable Windows startup",
       login_none: "No group starts at Windows login", login_unavailable: "Windows startup is unavailable",
       login_foreign: "An unrelated Startup file exists; the Hub will preserve it.",
+      stop_all_confirm: "Stop all the apps, Faustus and the services? The apps stay stopped until you start them.",
       delete_confirm: "Delete this group? Its apps and data will remain.", commands_kept: "Configured external commands are preserved.",
       pstate: { running: "running", partial: "partly running", stopped: "stopped", empty: "empty" },
       start_profile: "Start this profile", stop_profile: "Stop this profile",
@@ -74,6 +75,7 @@
       login_group: "Iniciar con Windows", login_on: "Se inicia con Windows", login_off: "Desactivar inicio con Windows",
       login_none: "Ningún grupo se inicia con Windows", login_unavailable: "Inicio con Windows no disponible",
       login_foreign: "Existe un archivo de inicio ajeno; el Hub lo conservará.",
+      stop_all_confirm: "¿Parar todas las apps, Faustus y los servicios? Las apps no vuelven hasta que las arranques.",
       delete_confirm: "¿Eliminar este grupo? Sus apps y datos se conservarán.", commands_kept: "Se conservan los comandos externos configurados.",
       pstate: { running: "en marcha", partial: "en marcha a medias", stopped: "parado", empty: "vacío" },
       start_profile: "Arrancar este perfil", stop_profile: "Parar este perfil",
@@ -861,6 +863,7 @@
   const startAllButton = $("#btn-start-all"), stopAllButton = $("#btn-stop-all");
   async function runBatch(action) {
     if (batchBusy || (action === "start" && faustusPending.size)) return;
+    if (action === "stop" && !confirm(t("stop_all_confirm"))) return;
     batchBusy = true;
     const start = startAllButton, stop = stopAllButton;
     start.disabled = stop.disabled = true;
