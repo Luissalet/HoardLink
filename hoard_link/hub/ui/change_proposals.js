@@ -78,7 +78,8 @@ export function mountProposals(root, count) {
   /** Sends a decision and reads the proposal again: the app says what came of each change. */
   async function decide(card, body, quiet = false) {
     const answer = await api(address(card.row) + '/decide', body);
-    if (!answer.ok) notice(said(answer), {bad: true});
+    if (answer.queued) { card.queued = true; notice(tr('Guardado aquí. Sale al volver la conexión.', 'Kept here. It is sent when the connection is back.')); }
+    else if (!answer.ok) notice(said(answer), {bad: true});
     else {
       const failed = answer.failed || [], also = [...answer.also_kept || [], ...answer.also_discarded || []];
       if (failed.length) notice((failed[0].code === 'not_kept' && tr('La app no ha guardado este cambio: esa parte no la guarda', 'The app did not keep this change: it does not store that part')) || text(failed[0].error) || tr('No se pudo aplicar', 'It could not be applied'), {bad: true});
@@ -127,7 +128,7 @@ export function mountProposals(root, count) {
     const from = [row.app_name, row.agent ? tr(`propuesto por ${agentName(row.agent)}`, `proposed by ${agentName(row.agent)}`) : '', when(row.ready_at || row.updated_at)].filter(Boolean).join(' · ');
     const total = c.pending ? c.pending === c.total ? changesN(c.total) : tr(`${c.pending} de ${c.total} por decidir`, `${c.pending} of ${c.total} to decide`) : c.stale ? tr('Ya no encaja', 'No longer fits') : tr('Decidido', 'Decided');
     card.box.replaceChildren(...[
-      node('div', 'pg-head', appIcon(row.app), node('div', 'pg-title', title, el('small', '', from)), el('span', `chip ${c.pending ? 'warn' : ''}`, total)),
+      node('div', 'pg-head', appIcon(row.app), node('div', 'pg-title', title, el('small', '', from)), el('span', `chip ${c.pending ? 'warn' : ''}`, card.queued ? tr('Por enviar', 'To send') : total)),
       row.request ? el('p', '', row.request) : null,
       row.summary && row.summary !== row.request ? el('p', 'hint', row.summary) : null,
       open && full ? node('ul', 'pg-lines', full.changes.map(change => line(card, change))) : null,
@@ -270,19 +271,19 @@ export function mountOthers(root, count) {
     const asked = row.actions.find(action => asking === row.id + ' ' + action.id);
     const detail = text(row.text) === text(row.title) ? '' : text(row.text);
     const title = row.open ? el('a', '', text(row.title)) : el('b', '', text(row.title));
-    if (row.open) { title.href = '#'; title.onclick = event => { event.preventDefault(); openThing(row.open, text(row.title)); }; }
+    if (row.open) { title.href = '#'; title.onclick = event => { event.preventDefault(); if (row.open.startsWith('/api/')) window.open(row.open, '_blank', 'noopener'); else openThing(row.open, text(row.title)); }; }       // a page to look at, apart
     const sub = [text(row.kind_name), appName(row.app_name), row.expires ? tr('hasta ', 'until ') + when(row.expires) : when(row.at || '')].filter(Boolean).join(' · ');
     return node('li', '', node('div', 'pg-line', node('div', 'pg-title', title, detail ? el('span', '', detail) : null, el('small', '', sub)),
       asked ? null : node('div', 'pg-actions', row.actions.map((action, i) => button(text(action.label), () => action.ask ? (asking = row.id + ' ' + action.id, was = '', load()) : act(row, action), i ? 'ghost small' : 'small')))),
       asked ? form(row, asked) : null);
   }
   async function load(fresh = false) {
-    if (asking && !fresh && list.contains(document.activeElement)) return;
+    if (asking && !fresh && list.querySelector('form')?.contains(document.activeElement)) return;
     const answer = await api('/api/waiting?limit=300' + (fresh === true ? '&fresh=1' : '')).catch(() => null);
     if (!answer?.ok) return;
     const rows = answer.waiting.filter(row => !ELSEWHERE.has(row.kind));
     const signature = JSON.stringify([rows, tr('es', 'en')]);
-    if (signature !== was) { was = signature; list.replaceChildren(...rows.map(line)); }
+    if (signature !== was) { was = signature; list.replaceChildren(...rows.map(line)); list.querySelector('form')?.querySelector('input,select')?.focus(); }
     root.hidden = !rows.length;
     count?.(rows.length);
   }

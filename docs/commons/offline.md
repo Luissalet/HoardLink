@@ -77,4 +77,4 @@ An answer can be lost after the work was done. `install_fastapi` and `installOff
 
 ## The Hub
 
-`hoard_link/hub/offline.py` says which of the Hub's addresses take part, and `ui/connection.js` shows «No connection» and what is still to be sent in the status bar. On the Hub's own computer the page does not install the worker; `localStorage['hub.offline'] = '1'` does, to try it.
+`hoard_link/hub/offline.py` says which of the Hub's addresses take part, and `ui/away_notice.js` says «No connection» at the bottom of the page, with what is still to be sent. On the Hub's own computer the page does not install the worker; `localStorage['hub.offline'] = '1'` does, to try it.

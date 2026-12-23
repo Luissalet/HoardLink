@@ -1033,7 +1033,8 @@ class _HubHandler(BaseHTTPRequestHandler):
             if path == "/api/family/gestures/info":
                 return self._json(self._gestures_info())
             if path in (fam_offline.WORKER_PATH, fam_offline.MANIFEST_PATH):
-                body, ctype, headers = offline.serve(path, capture=hub.facet("capture") is not None)
+                scripts = [name for one in hub.facets for name in (one.info().get("ui_scripts") or [])]
+                body, ctype, headers = offline.serve(path, capture=hub.facet("capture") is not None, scripts=scripts)
                 self.send_response(200)
                 for name, value in {"Content-Type": ctype, "Content-Length": str(len(body)), **headers}.items():
                     self.send_header(name, value)

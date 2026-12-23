@@ -10,7 +10,7 @@ import contextlib
 import hashlib
 import os
 import time
-from typing import Any
+from typing import Any, Iterable
 
 from .. import fam_offline
 
@@ -37,7 +37,7 @@ def build() -> str:
         _built = (time.monotonic(), name)
     return name
 
-#: What the Desk and the screens a phone opens read (whole paths, without the query).
+#: What Home, the Inbox and the screens a phone opens read (whole paths, without the query).
 READS = (
     r"/api/(apps|modes|talk|tray|proposals|night|summary|today|things|waiting|matters|places|agenda|calendar|world|screens|deshacer|undo|travel)",
     r"/api/waiting/count",
@@ -52,6 +52,12 @@ READS = (
     r"/api/(places/recent|matters/(one|of)|comeback|materials/(stale|lineage|routes))",
     r"/api/capture(/(one|count|habits|file/[^/]+))?",
     r"/api/family/gestures/info",
+    r"/api/(app-restore|backends|coordination/config|events|flows|hub-lifecycle|jobs|lane|lease|notify|placement|rules|services|search/scopes|refs/recent)",
+    r"/api/agora/(draft_passes|inbox|pending_decisions|spaces)",
+    r"/api/apps/[^/]+/icon",
+    r"/api/(changes(/groups)?|desk/ideas|comeback)",
+    r"/api/(chats|mail)/(messages|sources|attention|config|interests|status|unclaimed|message(/[^/]+)?)",
+    r"/api/(proposals|copilot/launcher)\.js",
 )
 #: What can be repeated or undone: deciding, noting, putting aside, leaving something at the door.
 SENDS = (
@@ -77,16 +83,16 @@ ICONS = (
 )
 
 
-def serve(path: str, *, capture: bool = True) -> Any:
+def serve(path: str, *, capture: bool = True, scripts: Iterable[str] = ()) -> Any:
     """``(body, content type, headers)`` of the worker or of the manifest, or None. ``capture``: whether this Hub takes in
-    what the phone shares."""
+    what the phone shares. ``scripts``: the ones of the facets, which the page asks for by itself and are kept with it."""
     share = SHARE if capture else None
     if path == fam_offline.WORKER_PATH:
         text = fam_offline.worker(name="the Hub", prefix="hub", mark=build(), reads=READS, sends=SENDS, share=share,
-                                  shell=SHELL if capture else SHELL[:1])
+                                  shell=(*(SHELL if capture else SHELL[:1]), *(f"/ui/{name}" for name in dict.fromkeys(scripts))))
         return text.encode("utf-8"), "application/javascript; charset=utf-8", {"Service-Worker-Allowed": "/", "Cache-Control": "no-cache"}
     if path == fam_offline.MANIFEST_PATH:
         import json
-        text = json.dumps(fam_offline.manifest(name="Hoard Hub", short_name="Mesa", icons=ICONS, theme="#212120", background="#212120", share=share), ensure_ascii=False)
+        text = json.dumps(fam_offline.manifest(name="Hoard Hub", short_name="Hub", icons=ICONS, theme="#1c1a14", background="#1c1a14", share=share), ensure_ascii=False)
         return text.encode("utf-8"), "application/manifest+json; charset=utf-8", {"Cache-Control": "no-cache"}
     return None

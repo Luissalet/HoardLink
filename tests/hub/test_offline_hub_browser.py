@@ -1,4 +1,4 @@
-"""The Desk on a phone that loses its connection: what was kept is shown, and what is decided leaves when it is back."""
+"""The Hub on a phone that loses its connection: what was kept is shown, and what is decided leaves when it is back."""
 from __future__ import annotations
 
 import os
@@ -44,7 +44,7 @@ def line(family):  # noqa: F811
 
 
 def test_the_desk_opens_without_a_connection_and_decisions_leave_later(line, page):
-    page.goto(ui_url(line.hub))
+    page.goto(ui_url(line.hub, "/#hub/desk"))
     page.wait_for_selector("text=Café")
     page.wait_for_function("navigator.serviceWorker.controller", timeout=60000)
     page.reload()                                                                  # from here on the worker sees what the page asks
@@ -53,15 +53,15 @@ def test_the_desk_opens_without_a_connection_and_decisions_leave_later(line, pag
     line.up = False
     page.reload()
     page.wait_for_selector("text=Café")
-    page.wait_for_selector("#est-hub >> text=Sin conexión", state="attached")
+    page.wait_for_selector(".pg-away >> text=Sin conexión")
     said = page.evaluate("""(uri) => fetch('/api/desk/place', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({uris: [uri], title: 'Cocina'})})
         .then(async (r) => [r.status, await r.json()])""", A)
     assert said[0] == 202 and said[1]["queued"] is True and not line.desk.desk()["projects"]
-    page.wait_for_selector("#est-hub >> text=1 por enviar", state="attached")
+    page.wait_for_selector(".pg-away >> text=1 por enviar")
     line.up = True
     page.evaluate("hoardOffline.flush()")
     assert [p["title"] for p in line.desk.desk()["projects"]] == ["Cocina"]
-    page.wait_for_function("!document.querySelector('#est-hub').textContent.includes('Sin conexión')")
+    page.wait_for_function("!document.querySelector('.pg-away')")
     assert page.evaluate("hoardOffline.waiting()") == []
 
 
@@ -80,7 +80,10 @@ def test_the_phone_can_install_it(line):
 
 
 def test_a_page_of_the_build_that_is_kept_does_not_ask_for_its_files_again(line, page, monkeypatch):
-    page.goto(ui_url(line.hub))
+    from playwright.sync_api import Request
+    if not hasattr(Request, "service_worker"):
+        pytest.skip("this Playwright does not tell which requests are the worker's")
+    page.goto(ui_url(line.hub, "/#hub/desk"))
     page.wait_for_function("navigator.serviceWorker.controller", timeout=60000)
     page.reload()
     page.wait_for_selector("text=Café")
@@ -88,23 +91,23 @@ def test_a_page_of_the_build_that_is_kept_does_not_ask_for_its_files_again(line,
     page.context.on("request", lambda r: asked.append(r.url) if r.service_worker and "/ui/" in r.url and r.url.endswith(".js") else None)
     page.reload()
     page.wait_for_selector("text=Café")
-    assert not [u for u in asked if u.endswith(("/shell.js", "/desk.js", "/desk_text.js"))]
+    assert not [u for u in asked if u.endswith(("/app.js", "/navigation.js", "/desk_page.js"))]
     monkeypatch.setattr(offline, "build", lambda: "another")                       # the Hub was updated: nothing of the old one is mixed in
     page.reload()
     page.wait_for_selector("text=Café")
-    assert [u for u in asked if u.endswith("/desk.js")]
+    assert [u for u in asked if u.endswith("/navigation.js")]
 
 
 def test_a_page_newer_than_the_kept_files_waits_for_its_own(line, page, monkeypatch, tmp_path):
-    page.goto(ui_url(line.hub))
+    page.goto(ui_url(line.hub, "/#hub/desk"))
     page.wait_for_function("navigator.serviceWorker.controller", timeout=60000)
     page.reload()
     page.wait_for_selector("text=Café")
     handler, worker, serve = line.server.RequestHandlerClass, offline.serve("/sw.js"), offline.serve
-    file, newer = handler._file, tmp_path / "desk.js"
+    file, newer = handler._file, tmp_path / "navigation.js"
 
     def slow(self, path, cache=False):                                             # longer than what a kept answer is worth waiting for
-        if os.path.basename(path) == "desk.js":
+        if os.path.basename(path) == "navigation.js":
             newer.write_text(open(path, encoding="utf-8").read() + "\nwindow.newer = 1;\n", encoding="utf-8")
             time.sleep(4.5)
             path = str(newer)
