@@ -171,7 +171,7 @@ def test_on_a_phone_a_long_press_looks_and_the_tray_stands_on_the_app_bar(world)
     page.wait_for_timeout(100)
     box, key = page.locator("hoard-gestures .bandeja").bounding_box(), page.locator(".hoard-copilot-toggle").bounding_box()
     assert round(box["y"] + box["height"]) == round(key["y"] + key["height"]) == 730                                     # both over the bar, which starts at 740
-    assert round(box["x"] + box["width"]) == round(key["x"])                                                            # and as one piece
+    assert round(key["x"] - box["x"] - box["width"]) == 8 and box["x"] >= 0                                              # and side by side, neither over the other
     spot = page.locator("li >> nth=0").bounding_box()
     cdp = context.new_cdp_session(page)
     cdp.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [{"x": spot["x"] + 40, "y": spot["y"] + 8}]})

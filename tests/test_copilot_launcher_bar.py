@@ -36,7 +36,7 @@ def test_without_a_bar_it_stays_in_its_corner(body):
         page.goto(rig.url + '/')
         page.wait_for_selector('.hoard-copilot-toggle')
         page.wait_for_timeout(700)
-        assert page.evaluate("innerHeight - document.querySelector('.hoard-copilot-toggle').getBoundingClientRect().bottom") == 14
+        assert page.evaluate("innerHeight - document.querySelector('.hoard-copilot-toggle').getBoundingClientRect().bottom") == 18
 
 
 def test_the_place_the_page_gives_it_is_respected():
