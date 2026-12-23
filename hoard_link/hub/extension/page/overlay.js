@@ -6,7 +6,7 @@
 export function showOverlay(url, mode, place) {
   globalThis.__hoardOverlay?.close(false);
   const host = document.createElement('hoard-frame'); const shadow = host.attachShadow({ mode: 'closed' });
-  const frame = document.createElement('iframe'); frame.src = url; frame.title = 'Hoard'; frame.allow = 'clipboard-write; clipboard-read';
+  const frame = document.createElement('iframe'); frame.src = url; frame.title = 'Hoard'; frame.allow = 'clipboard-write *; clipboard-read *';      // the address of the frame is another each time: its origin cannot be named
   const field = document.activeElement; const selection = getSelection(); const kept = selection?.rangeCount ? selection.getRangeAt(0).cloneRange() : null;
   const set = (node, rules) => { for (const [k, v] of Object.entries(rules)) node.style.setProperty(k, v, 'important'); };
   set(host, { all: 'initial', position: 'fixed', inset: '0', width: '100%', height: '100%', 'max-width': 'none', 'max-height': 'none', margin: '0', padding: '0', border: '0', background: 'transparent', overflow: 'visible', 'pointer-events': 'none', 'z-index': '2147483647', display: 'block' });
