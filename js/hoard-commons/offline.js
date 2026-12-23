@@ -5,6 +5,7 @@
   "use strict";
   if (self.hoardOffline) return;
   const NAME = "hoard-offline", MB = 1024 * 1024, PIECE = 2 * MB, PATIENCE_MS = 3500;
+  const NEW_BUILD_MS = 20000;        // how long the files of a page newer than the kept ones are waited for
   const worker = typeof self.skipWaiting === "function";
   const AWAY = new Set([0, 408, 425, 429, 502, 503, 504]);        // nobody there, or not now: it waits
   const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -317,13 +318,17 @@
     let silent = 0;
     // A page that says it is the build this worker keeps does not ask again for each of its files.
     const built = mark.split("-")[0]; let same = false;
+    // A page of another build wants its own files: the kept ones are only for a network that is gone, and what comes is for the next worker to keep.
+    let other = false;
     async function fresh(event, name, key, otherwise) {
-      const old = await caches.open(name).then((c) => c.match(key));
+      const old = await caches.open(name).then((c) => c.match(key)), page = event.request.mode === "navigate";
+      let late = false;
       const asked = fetch(event.request).then((response) => {
         silent = 0;
-        if (event.request.mode === "navigate") same = response.headers.get("X-Hoard-Build") === built;
+        const says = page && response.headers.get("X-Hoard-Build"), newer = page ? !!says && says !== built : other;
+        if (page && !late) { same = says === built; other = newer; }
         reached(!AWAY.has(response.status));
-        if (response.status === 200 && !response.redirected) {     // the page has its answer while the copy is kept
+        if (response.status === 200 && !response.redirected && !(newer && name === PAGES)) {     // the page has its answer while the copy is kept
           const kept = remember(name, key, response.clone()).catch(() => {});
           try { event.waitUntil(kept); } catch { /* too late to ask for more time */ }
         }
@@ -331,12 +336,12 @@
       });
       if (!old) return asked.catch(() => { reached(false); return otherwise(); });
       try {
-        const first = await Promise.race([asked, pause(Date.now() < silent ? 0 : patience).then(() => null)]);
+        const first = await Promise.race([asked, pause(other && !page && name === PAGES ? NEW_BUILD_MS : Date.now() < silent ? 0 : patience).then(() => null)]);
         if (first && !AWAY.has(first.status)) return first;
         if (!first) silent = Date.now() + 8000;
         asked.catch(() => {});
       } catch { reached(false); }
-      if (event.request.mode === "navigate") same = true;       // the page that was kept, with the files that were kept
+      if (page) { late = true; same = true; other = false; }       // the page that was kept, with the files that were kept
       return old;
     }
     async function piece(request) {                               // a file kept on purpose, with jumps inside it
