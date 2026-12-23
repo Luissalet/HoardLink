@@ -183,14 +183,19 @@ def test_a_key_goes_down_when_it_is_pressed_with_the_keyboard(world):
     assert busy == ["true", 7, None]
 
 
-def test_the_chosen_key_slides_and_nothing_moves_at_rest(world):
+def test_what_changes_place_slides_and_nothing_moves_at_rest(world):
     world.open()
     page = world.page
     page.wait_for_timeout(900)
     assert page.evaluate(MOVING) == 0
     page.evaluate("(() => { const [a, b] = document.querySelectorAll('.h-seg button'); a.setAttribute('aria-pressed', 'false'); b.setAttribute('aria-pressed', 'true'); })()")
-    page.wait_for_function(MOVING + " > 0")
+    page.wait_for_timeout(300)
+    assert page.evaluate(MOVING) == 0                                                    # another one chosen: it lights where it is
+    was, first, moving = page.evaluate("""(() => { const seg = document.querySelector('.h-seg'), left = (n) => n.getBoundingClientRect().left; const b = seg.children[1], was = left(b);
+      hoardGestures.motion.flip(() => seg.children, () => seg.prepend(b)); return [was, left(b), %s]; })()""" % MOVING)
+    assert moving == 2 and abs(first - was) < 2                                           # the page has changed, and it is drawn leaving from where it was
     page.wait_for_function(MOVING + " === 0")
+    assert page.evaluate("(() => { const [b, a] = document.querySelector('.h-seg').children; return [b.textContent, b.getBoundingClientRect().left < a.getBoundingClientRect().left]; })()") == ["Dos", True]
 
 
 def test_patch_touches_only_what_is_different(world):

@@ -1,71 +1,219 @@
-"""Generate hoard_link/ui/hoard-theme.css: the look of the whole family, with the tone of each app.
+"""Generate hoard_link/ui/hoard-theme.css: the shared Hoard look (the one
+Writer's Hoard has) with one palette per app.
 
-Five sources, joined in this order:
-
-* ``scripts/theme/tokens.css``: the design's variables (surfaces, ink, edge, accent, radii, sizes, durations; dark and
-  light) and the ``.h-*`` components written with them,
-* ``scripts/theme/motion.css``: how light and things move (``docs/commons/motion.md``),
-* ``scripts/theme/more.css``: the names of the earlier theme pointing at the new values, the page defaults, the frame
-  of an app and what the components needed on top,
-* ``scripts/theme/glass.css``: what changes when the window itself is glass (the window shell on Windows 11),
-* :data:`TONES`, here: the one colour that is an app's own. It paints its mark (``.h-canal``, ``.hoard-brand``) and
-  nothing else; the accent is the same everywhere.
-
-Run (from the HoardLink repo) and then copy it to the apps with ``scripts/sync_theme.py``::
+Every palette is the same charcoal ladder tinted toward the app's own hue
+(the colour of its dragon icon) plus that hue as the accent. Run (from the HoardLink repo):
 
     python scripts/hoard_palettes.py > hoard_link/ui/hoard-theme.css
 """
 from __future__ import annotations
 
-import sys
-from pathlib import Path
+import colorsys
 
-HERE = Path(__file__).resolve().parent / "theme"
-#: Where every app serves the fonts (hoard_link/fam_gestures.py, js/hoard-commons/fam-gestures.js, the Hub).
-FONTS = "/api/family/fonts/"
-
-#: app id -> the hue of its tone. All share lightness and chroma, so no app shouts; Faustus and the Hub are neutral.
-HUES: dict[str, int] = {
-    "argus": 164, "atlas": 329, "babel": 145, "baird": 54, "boltagon": 106, "borges": 20, "cassandra": 188, "cicero": 2, "coase": 82,
-    "cookhoard": 35, "cyrano": 106, "daguerre": 299, "dantzig": 11, "darwin": 98, "diskhoard": 160, "dorian": 6, "dorian-demo": 355, "drucker": 324,
-    "echo": 304, "funes": 220, "galton": 248, "gamerhoard": 283, "gargantua": 193, "gepetto": 50, "gulliver": 116, "hermes": 182, "homehoard": 72,
-    "hyde": 46, "hypatia": 278, "jobhunter": 86, "kafka": 125, "kinect": 170, "laplace": 195, "ledger": 319, "links": 257, "lumiere": 339,
-    "magellan": 230, "maxwell": 111, "mercator": 215, "midas": 268, "mopple": 208, "nightingale": 238, "nikias": 68, "people": 64, "phidias": 226,
-    "phileas": 309, "platos": 286, "prometheus": 61, "prospero": 350, "pygmalion": 154, "scheherazade": 288, "scribe": 90, "seurat": 30,
-    "shannon": 201, "silver": 173, "talos": 233, "tantalus": 135, "theseus": 78, "vitruvius": 202, "vulcan": 39, "writer": 75,
+# id: (accent hex, base-tint hue or None for the accent's hue, tint saturation)
+PALETTES: dict[str, tuple[str, float | None, float]] = {
+    "writer":       ("#d5b575", 190, 0.05),
+    "hub":          ("#e2b24c", None, 0.16),
+    "argus":        ("#8f84f4", None, 0.192),
+    "babel":        ("#bd78e6", None, 0.192),
+    "baird":        ("#4cc3ff", None, 0.176),
+    "borges":       ("#d9665d", None, 0.16),
+    "cassandra":    ("#e466a0", None, 0.176),
+    "cicero":       ("#d98f86", None, 0.144),
+    "coase":        ("#b87333", None, 0.16),
+    "daguerre":     ("#45bccb", None, 0.176),
+    "dantzig":      ("#60c6b0", None, 0.16),
+    "darwin":       ("#9cc46f", None, 0.16),
+    "cookhoard":    ("#d35f44", None, 0.16),
+    "diskhoard":    ("#45c58f", None, 0.16),
+    "dorian":       ("#df5b74", None, 0.176),
+    "drucker":      ("#b48ead", None, 0.16),
+    "echo":         ("#a77de4", None, 0.192),
+    "funes":        ("#b9c1cd", 215, 0.10),
+    "galton":       ("#c9a227", None, 0.16),
+    "gepetto":      ("#d58448", None, 0.16),
+    "homehoard":    ("#e5913f", None, 0.16),
+    "gulliver":     ("#6fb36a", None, 0.16),
+    "hypatia":      ("#50c67e", None, 0.16),
+    "jobhunter":    ("#e8a83c", None, 0.16),
+    "kafka":        ("#a8aa5c", None, 0.16),
+    "laplace":      ("#97c854", None, 0.16),
+    "ledger":       ("#cfa660", None, 0.144),
+    "links":        ("#76a3d2", None, 0.192),
+    "lumiere":      ("#de6fe8", None, 0.176),
+    "maxwell":      ("#d9dc52", None, 0.16),
+    "mercator":     ("#36bbdb", None, 0.192),
+    "midas":        ("#e0bd4b", None, 0.16),
+    "nightingale":  ("#de8396", None, 0.16),
+    "people":       ("#d6905f", None, 0.16),
+    "phileas":      ("#3fbfae", None, 0.16),
+    "platos":       ("#8378e8", None, 0.192),
+    "prometheus":   ("#76b900", None, 0.16),
+    "prospero":     ("#e65db6", None, 0.192),
+    "phidias":      ("#e8dcc0", 40, 0.08),
+    "pygmalion":    ("#c46a8a", None, 0.16),
+    "scheherazade": ("#6c82ec", None, 0.22),
+    "seurat":       ("#ff9e7a", None, 0.16),
+    "shannon":      ("#5ee0f0", None, 0.16),
+    "silver":       ("#e2404f", None, 0.16),
+    "tantalus":     ("#ec8a40", None, 0.16),
+    "vitruvius":    ("#6a8ced", None, 0.208),
+    "vulcan":       ("#e66d40", None, 0.16),
+    "cyrano":       ("#55c8cd", None, 0.16),
+    "hyde":         ("#af94ea", None, 0.192),
+    "nikias":       ("#64c992", None, 0.16),
+    "dorian-demo":  ("#ed759a", None, 0.176),
 }
-TONES: dict[str, str] = {**{app: f"oklch(.74 .08 {hue})" for app, hue in HUES.items()}, "faustus": "#d9cfb8", "hub": "#d9cfb8"}
-#: Other names of the same app, and the apps that now live inside another without a tone of their own.
-SAME: dict[str, str] = {"cook": "cookhoard", "daedalus": "vulcan", "durer": "daguerre", "gamer": "gamerhoard", "gutenberg": "writer", "heron": "vulcan", "hoardhub": "hub",
-                        "home": "homehoard", "kinect-hoard": "kinect", "writers": "writer"}
 
-HEADER = '''/* Hoard theme: the look of the whole family. GENERATED by scripts/hoard_palettes.py from scripts/theme/; do not edit a copy.
-   Load it before the app's own CSS and put class="h" on <body>, with <html data-hoard-app="<id>">. Dark is the default;
-   data-theme="light" on <html> turns it light. The accent only paints what is on: the main action, the selection, work in progress.
-   How to use it: docs/commons/gestures.md. */
-
-@font-face{font-family:"Radio Canada";font-weight:300 700;font-display:swap;src:url("%(f)sradio-canada.woff2") format("woff2")}
-@font-face{font-family:"Literata";font-weight:200 900;font-display:swap;src:url("%(f)sliterata.woff2") format("woff2")}
-@font-face{font-family:"Literata";font-style:italic;font-weight:200 900;font-display:swap;src:url("%(f)sliterata-italic.woff2") format("woff2")}
-
-''' % {"f": FONTS}
+# Apps that share another app's palette (alias -> app id); emitted right after it.
+ALIASES: dict[str, str] = {"boltagon": "cyrano"}
 
 
-def css() -> str:
-    read = lambda name: (HERE / name).read_text(encoding="utf-8")  # noqa: E731
-    tones = "\n".join(f'html[data-hoard-app="{app}"]{{--hoard-tono:{tone}}}' for app, tone in sorted(TONES.items()))
-    named = ":root{" + ";".join([f"--hoard-tono-{app}:{tone}" for app, tone in sorted(TONES.items())]
-                                + [f"--hoard-tono-{other}:var(--hoard-tono-{app})" for other, app in sorted(SAME.items())]) + "}"
-    return "\n".join([HEADER.rstrip("\n"), "", read("tokens.css").rstrip("\n"), read("more.css").rstrip("\n"), "", read("motion.css").rstrip("\n"), "", read("glass.css").strip("\n"), "",
-                      "/* ── The tone of each app: its mark, nothing else ── */", ":root{--hoard-tono:var(--hoard-tinta-3)}", tones,
-                      "/* The same, for a page that names several apps: var(--hoard-tono-<app>) */", named, ""])
+def hx(h: float, s: float, l: float) -> str:
+    r, g, b = colorsys.hls_to_rgb((h % 360) / 360, l, s)
+    return "#%02x%02x%02x" % (round(r * 255), round(g * 255), round(b * 255))
+
+
+def rgb(c: str) -> tuple[float, float, float]:
+    return tuple(int(c[i:i + 2], 16) / 255 for i in (1, 3, 5))  # type: ignore[return-value]
+
+
+def lum(c: str) -> float:
+    def ch(v: float) -> float:
+        return v / 12.92 if v <= 0.03928 else ((v + 0.055) / 1.055) ** 2.4
+    r, g, b = rgb(c)
+    return 0.2126 * ch(r) + 0.7152 * ch(g) + 0.0722 * ch(b)
+
+
+def contrast(a: str, b: str) -> float:
+    la, lb = sorted((lum(a), lum(b)), reverse=True)
+    return (la + 0.05) / (lb + 0.05)
+
+
+def hue_of(c: str) -> float:
+    h, _l, _s = colorsys.rgb_to_hls(*rgb(c))
+    return h * 360
+
+
+def palette(accent: str, tint_hue: float | None, sat: float) -> dict[str, str]:
+    h = hue_of(accent) if tint_hue is None else tint_hue
+    deep = hx(h, sat, 0.095)
+    p = {
+        "deep": deep,
+        "sunken": hx(h, sat, 0.075),
+        "surface": hx(h, sat * 0.9, 0.125),
+        "elevated": hx(h, sat * 0.8, 0.165),
+        "hover": hx(h, sat * 0.8, 0.195),
+        "border": hx(h, sat * 0.7, 0.235),
+        "border-hover": hx(h, sat * 0.6, 0.38),
+        "text": hx(h, 0.22, 0.905),
+        "text-muted": hx(h, 0.07, 0.725),
+        "text-dim": hx(h, 0.06, 0.63),
+        "accent": accent,
+    }
+    ah, al, as_ = colorsys.rgb_to_hls(*rgb(accent))
+    p["accent-strong"] = hx(ah * 360, as_, min(0.85, al + 0.08))
+    p["accent-dim"] = hx(ah * 360, as_ * 0.8, max(0.3, al - 0.12))
+    dark_ink = hx(h, sat, 0.09)
+    p["accent-ink"] = dark_ink if contrast(accent, dark_ink) >= 4.5 else "#ffffff"
+    return p
+
+
+HEADER = '''/* Hoard theme — the shared look of the Hoard family (the one Writer's
+   Hoard has): charcoal surfaces, serif display type, one accent per app.
+   GENERATED by scripts/hoard_palettes.py — edit the table there, not this
+   file. Vendored byte-identical into every app (scripts/sync_theme.py).
+
+   Use: <html data-hoard-app="<id>"> + this file before the app's own CSS;
+   the app maps its variables onto --hoard-*. Without data-hoard-app the
+   Writer's palette applies. */
+
+:root {
+  color-scheme: dark;
+  --hoard-font-serif: 'Cinzel', 'Iowan Old Style', Charter, Georgia, 'Liberation Serif', 'Noto Serif', 'Times New Roman', serif;
+  --hoard-font-sans: 'Source Sans 3', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Noto Sans', 'Liberation Sans', Arial, sans-serif;
+  --hoard-font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace;
+  --hoard-radius-sm: 6px;
+  --hoard-radius: 8px;
+  --hoard-radius-lg: 10px;
+  --hoard-sidebar-w: 220px;
+  --hoard-header-h: 64px;
+  --hoard-success: #4a9e6d;
+  --hoard-warning: #d4a843;
+  --hoard-danger: #c4463a;
+  --hoard-info: #4a7ec4;
+  --hoard-shadow: 0 8px 28px rgba(0, 0, 0, 0.38);
+  --hoard-focus: 0 0 0 2px var(--hoard-accent);
+}
+'''
+
+BASE = '''
+/* ── Base ─────────────────────────────────────────────────────────────── */
+html { background: var(--hoard-deep); }
+body {
+  background: var(--hoard-deep);
+  color: var(--hoard-text);
+  font-family: var(--hoard-font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+::selection { background: var(--hoard-accent-soft); color: var(--hoard-text); }
+:focus-visible { outline: 2px solid var(--hoard-accent); outline-offset: 2px; }
+* { scrollbar-width: thin; scrollbar-color: var(--hoard-border) transparent; }
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: var(--hoard-border); border-radius: 8px; border: 2px solid var(--hoard-deep); }
+::-webkit-scrollbar-thumb:hover { background: var(--hoard-border-hover); }
+::-webkit-scrollbar-corner { background: transparent; }
+
+/* ── Opt-in building blocks (class names only these files use) ───────── */
+.hoard-brand {
+  font-family: var(--hoard-font-serif);
+  font-weight: 700;
+  color: var(--hoard-accent);
+  letter-spacing: 0.01em;
+}
+.hoard-display { font-family: var(--hoard-font-serif); font-weight: 700; color: var(--hoard-text); letter-spacing: 0.005em; }
+.hoard-card {
+  background: var(--hoard-surface);
+  border: 1px solid var(--hoard-border);
+  border-radius: var(--hoard-radius-lg);
+}
+.hoard-btn {
+  display: inline-flex; align-items: center; gap: 8px;
+  height: 36px; padding: 0 14px; border-radius: var(--hoard-radius);
+  border: 1px solid var(--hoard-border); background: transparent; color: var(--hoard-text);
+  font: 500 14px/1 var(--hoard-font-sans); cursor: pointer;
+}
+.hoard-btn:hover { border-color: var(--hoard-border-hover); background: var(--hoard-elevated); }
+.hoard-btn-primary { background: var(--hoard-accent); border-color: var(--hoard-accent); color: var(--hoard-accent-ink); font-weight: 600; }
+.hoard-btn-primary:hover { background: var(--hoard-accent-strong); border-color: var(--hoard-accent-strong); }
+'''
+
+
+def block(sel: str, p: dict[str, str]) -> str:
+    lines = [f"{sel} {{"]
+    for k, v in p.items():
+        lines.append(f"  --hoard-{k}: {v};")
+    r, g, b = (round(x * 255) for x in rgb(p["accent"]))
+    lines.append(f"  --hoard-accent-rgb: {r}, {g}, {b};")
+    lines.append(f"  --hoard-accent-soft: rgba({r}, {g}, {b}, 0.14);")
+    lines.append(f"  --hoard-accent-line: rgba({r}, {g}, {b}, 0.38);")
+    lines.append("}")
+    return "\n".join(lines)
 
 
 def main() -> None:
-    sys.stdout.write(css())
+    out = [HEADER]
+    w = palette(*PALETTES["writer"])
+    out.append(block(":root", w))
+    for app_id, spec in PALETTES.items():
+        out.append(block(f'html[data-hoard-app="{app_id}"]', palette(*spec)))
+        for alias, target in ALIASES.items():
+            if target == app_id:
+                out.append(block(f'html[data-hoard-app="{alias}"]', palette(*spec)))
+    out.append(BASE)
+    print("\n\n".join(out))
 
 
 if __name__ == "__main__":
-    if hasattr(sys.stdout, "reconfigure"):
-        sys.stdout.reconfigure(encoding="utf-8", newline="\n")
     main()

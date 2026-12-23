@@ -21,7 +21,7 @@ one, else the colour of its main buttons. A page that says nothing gets a plain 
   row as they were, the focus on the row.
 
 On touch, a long press opens the look with its actions below; the tray stays folded, above the app's bar of destinations when it has one
-(`--hoard-tray-bottom` on `:root` moves it by hand). On a phone one thing floats at most: the tray is joined to the button of Faustus. That
+(`--hoard-tray-bottom` on `:root` moves it by hand). On a phone the tray stands beside the button of Faustus, on the same line. That
 button rests on top of the bars at the bottom of the page (tabs, and actions over them), and the list under it gets as much room at its end
 as it covers (`data-hoard-rest`), so its last row can be read and pressed.
 
@@ -98,21 +98,6 @@ chat. A file dropped in the tray from this computer's disk stays where it is; wh
 
 ## The theme
 
-`<html data-hoard-app="kafka">`, `<body class="h">` and `hoard-theme.css` before the app's CSS. Dark is the default; `data-theme="light"` on `<html>`
-turns it light. One accent for every app, only on what is on; the app's own tone, `--hoard-tono`, only on its mark (`.h-canal`); a page that names several apps takes each one from
-`var(--hoard-tono-<app>)`. The fonts,
-Radio Canada for the interface and Literata for literary text, are packaged (SIL OFL).
-
-| | |
-|---|---|
-| Surfaces | `--hoard-pozo` `base` `alza` `tecla` `papel`; glass only for what floats: `.h-panel` `.h-barra` `.h-suelto` |
-| Ink | `--hoard-tinta` `tinta-2` `tinta-3` `tinta-off` |
-| Lines | `--hoard-linea` between areas, `--hoard-linea-suave` between rows |
-| On | `--hoard-acento`, `--hoard-acento-tinta` for text, `--hoard-acento-velo`, `--hoard-elegido` for the selection |
-| Frame | `.h-app` with `.h-barra` `.h-lateral` `.h-centro` `.h-inspector` `.h-estado`, `.h-herr`, `.h-rueda` |
-| Controls | `.h-btn` (`-1` main, `-0` flat, `-x` danger, `-i` icon, `-s` small) `.h-campo` `.h-sel` `.h-seg` `.h-tabs` `.h-int` `.h-cas` `.h-des` `.h-dato` `.h-error` |
-| Content | `.h-fila` `.h-tabla` `.h-num` `.h-ins` `.h-prog` `.h-carga` `.h-esq` `.h-aviso` `.h-toast` `.h-vacio` `.h-cosas` `.h-cosa` `.h-hoja` `.h-lee` |
-| Floating | `.h-menu` `.h-velo` `.h-dialogo` `.h-vistazo` `.h-paleta` `.h-flot` |
-
-The names of the earlier theme (`--hoard-surface`, `--hoard-text-muted`, `--hoard-font-serif`…) stay and point at the new values, so an app that only
-receives the file already changes. `--hoard-font-serif` dressed headings and is now the interface's own type.
+`<html data-hoard-app="kafka">` and `hoard-theme.css` before the app's CSS: `--hoard-deep` `sunken` `surface` `elevated` `hover`, `--hoard-border`, `--hoard-text` `text-muted`
+`text-dim`, and the app's own `--hoard-accent` with `accent-strong` `accent-dim` `accent-ink` `accent-soft` `accent-line`. Each app's palette is a row of the table in
+`scripts/hoard_palettes.py`, which writes the file. The gestures and the player do not need it: they take the colours, the letter and the corners of the page they come out in.

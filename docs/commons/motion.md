@@ -1,8 +1,7 @@
 # Light and movement
 
-How things light up and move in every app, from the shared code. The theme (`scripts/theme/motion.css`, inside `hoard-theme.css`) has the keys, the
-track and the marks; `hoard_link/ui/motion.js` (`/api/family/motion.js`, also `hoardGestures.motion`) has what needs a measure. An app that loads the
-theme and the gestures has all of it without writing anything.
+How things light up and move in every app, from the shared code. `hoard_link/ui/motion.js` (`/api/family/motion.js`, also `hoardGestures.motion`) has what needs a measure. An app that loads the
+gestures has it without writing anything.
 
 ## The rules
 
@@ -35,18 +34,11 @@ theme and the gestures has all of it without writing anything.
 * **What repeats by itself.** Nothing breathes, floats or shimmers. The one mark that moves on its own, `.h-carga`, adds one mark a second.
 * **Behind**: a hidden page, or less motion asked for (`prefers-reduced-motion`), gets the change and nothing else. `still()` says so.
 * **Glass**: move what is under it or the whole panel, with `translate`, `scale` and `opacity`. Never its blur.
-* **From one section to another**, or a long page for another: a cut, with the key that slides. A passage would explain nothing.
+* **From one section to another**, or a long page for another: a cut. A passage would explain nothing.
 * **When in doubt.** A cut is better than a movement that explains nothing.
 
-## What comes with the theme
+## Writing again what has changed
 
-```html
-<button class="h-btn" aria-busy="true" style="--v:.4">Exporting</button>   <!-- down, lamp on after 300 ms; --v if the part done is known -->
-<div class="h-seg"> … <button aria-pressed="true">                         <!-- the key slides along the track; the same in .h-tabs -->
-<div class="h-prog" data-pasos style="--n:4;--v:.5;--hasta:.75"></div>       <!-- four steps, two done, the third under way -->
-```
-
-The key slides only if the page changes `aria-pressed` on the buttons it already has; a toolbar written again with `innerHTML` jumps.
 `patch(node, html)` writes only what is different, leaves alone what the page put there itself (`data-queda`) and does not put out a working key.
 
 ## In your own code
