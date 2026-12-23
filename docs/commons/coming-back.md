@@ -97,4 +97,4 @@ rest from proposals, the night, notices, the agenda, conversions and jobs. This 
 the person left each thing, when they have been here, the corrections of the matters and which lines are settled.
 
 Tools: `hub_comeback` (`format: "text"` to read out), `hub_comeback_settle`, `hub_matters`, `hub_matter_edit`, `hub_resume`,
-`hub_resume_open`. The Hub has no page for it today.
+`hub_resume_open`. In the Hub: the end of Inbox, Summary (`ui/since_page.js`). Every page of the Hub tells that the person is here.

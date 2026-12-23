@@ -16,7 +16,7 @@
     link.rel = 'stylesheet'; link.href = CSS;
     document.head.append(link);
   }
-  let box, body, panel, data = null, rules = null, replay = null, failed = false, homeBox = null, loadedAt = 0;
+  let box, body, panel, data = null, rules = null, replay = null, failed = false, homeBox = null, loadedAt = 0, sincePage = null;
   const undone = new Map();            // line id -> {text, line}: a settled line stays a moment, with «Deshacer»
 
   // -- small things ----------------------------------------------------------------------------------------------------
@@ -303,15 +303,17 @@
         const wasOpen = panel && !panel.hidden;
         panel = el('div', 'sm-panel'); panel.hidden = !wasOpen;
         body = el('div', 'sm-body');
-        box.replaceChildren(tools, panel, body);
+        const since = el('section', 'pg-section');
+        box.replaceChildren(tools, panel, body, since);
         renderPanel(); render();
+        import('/ui/since_page.js').then(module => { sincePage = module; if (since.isConnected) module.mount(since); });
       };
       draw();
       bus.addEventListener('lang', draw);
       bus.addEventListener('sphere', load);
       load();
     },
-    load, tick: () => { if (Date.now() - loadedAt > 60000) load(); },
+    load: () => { sincePage?.load(); return load(); }, tick: () => { if (Date.now() - loadedAt > 60000) { load(); sincePage?.load(); } },
   });
   window.HubSummaries = {
     mountHome(container, {news = false} = {}) { homeBox = container; newsOnly = news; homeBox.classList.add('sm-home'); if (data) renderHome(); else homeBox.hidden = true; load(); },
