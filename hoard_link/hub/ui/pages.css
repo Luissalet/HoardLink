@@ -1,0 +1,45 @@
+/* The rows, fields and before-and-after of the pages built with page_parts.js. Colours and sizes are the Hub's. */
+.pg-list { display: grid; gap: 10px; min-width: 0; }
+.pg-section { margin-block: 0 24px; min-width: 0; }
+.pg-card { display: grid; gap: 10px; min-width: 0; padding: 14px 16px; border: 1px solid var(--hub-card-line); border-radius: var(--hub-card-radius); background: var(--hub-card-bg); }
+.tab-body .pg-card { background: var(--card-2); }
+.pg-head { display: flex; align-items: flex-start; gap: 10px; min-width: 0; }
+.pg-icon { width: 28px; height: 28px; border-radius: 6px; object-fit: cover; flex: none; }
+.pg-title { flex: 1; min-width: 0; display: grid; gap: 2px; overflow-wrap: anywhere; }
+.pg-title h3, .pg-title strong { margin: 0; font-size: var(--hub-fs-3); line-height: var(--hub-lh-tight); font-weight: 600; }
+.pg-title small, .pg-card .hint, .pg-meta { color: var(--muted); font-size: var(--hub-fs-1); }
+.pg-card p { margin: 0; overflow-wrap: anywhere; }
+.pg-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.pg-actions .spacer { flex: 1; }
+.pg-lines { list-style: none; margin: 0; padding: 0; display: grid; min-width: 0; }
+.pg-lines > li { display: grid; gap: 6px; padding: 10px 0; border-top: 1px solid var(--line); min-width: 0; }
+.pg-line { display: flex; gap: 6px 12px; align-items: flex-start; flex-wrap: wrap; min-width: 0; }
+.pg-line > :first-child { flex: 1 1 240px; min-width: 0; overflow-wrap: anywhere; }
+.pg-line b { font-weight: 600; }
+.pg-line b + .hint, .pg-line b + .chip { margin-inline-start: 6px; }
+.pg-diff { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 22em; overflow-y: auto; }
+.pg-diff del { color: var(--muted); text-decoration-color: var(--red); background: color-mix(in srgb, var(--red) 12%, transparent); border-radius: 3px; }
+.pg-diff ins { text-decoration: none; background: color-mix(in srgb, var(--green) 20%, transparent); border-radius: 3px; }
+.pg-diff img { max-width: min(100%, 260px); max-height: 200px; border-radius: 8px; display: inline-block; margin-inline-end: 8px; vertical-align: top; }
+.is-over :is(b, .pg-diff, .hint) { opacity: .68; }
+.pg-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr)); gap: 12px; }
+.pg-field { display: grid; gap: 4px; min-width: 0; align-content: start; font-size: var(--hub-fs-1); color: var(--muted); }
+.pg-field.wide { grid-column: 1 / -1; }
+.pg-field > input:not([type="checkbox"]), .pg-field > select, .pg-field > textarea, .pg-dialog-body select, .tab-body .pg-list select { width: 100%; min-width: 0; box-sizing: border-box;
+  background: var(--hoard-sunken); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 7px 9px; font: inherit; font-size: var(--hub-fs-2); }
+.pg-field > textarea { resize: vertical; min-height: 72px; }
+.pg-check { display: flex; gap: 8px; align-items: center; color: var(--text); font-size: var(--hub-fs-2); }
+.pg-dialog { width: min(640px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); }
+.pg-dialog-body { display: grid; gap: 14px; padding: 14px 16px 16px; min-width: 0; }
+.toast .pg-toast-action { margin-inline-start: 12px; }
+.pg-list details > summary { cursor: pointer; width: fit-content; max-width: 100%; color: var(--muted); font-size: var(--hub-fs-1); }
+@media (max-width: 600px) {
+  .pg-card { padding: 12px; }
+  .pg-actions button, .pg-line button { min-height: 36px; }
+}
+.pg-step { display: grid; gap: 4px; min-width: 0; padding-inline-start: 12px; border-inline-start: 2px solid var(--line); }
+.pg-step .hub-seg { flex-wrap: wrap; justify-self: start; height: auto; }
+.pg-step b + .hint, .pg-step b + .chip { margin-inline-start: 6px; }
+.pg-facts { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 12px; margin: 0; font-size: var(--hub-fs-2); }
+.pg-facts dt { color: var(--muted); }
+.pg-facts dd { margin: 0; min-width: 0; }

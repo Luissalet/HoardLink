@@ -295,7 +295,7 @@ class WaitingFacet(Facet):
         if denied:
             return denied
         if req.path.endswith("/count"):
-            return {"ok": True, **self._counts(self.rows())}
+            return {"ok": True, **self._counts(self.rows(fresh=req.q_bool("fresh")))}
         return self.list(kind=str(req.q("kind") or ""), app=str(req.q("app") or ""), limit=req.q_int("limit", 100), fresh=req.q_bool("fresh"))
 
     def post(self, req: Request) -> Optional[Any]:

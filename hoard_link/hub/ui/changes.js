@@ -1,16 +1,13 @@
-/* Hoard Hub: «Cambios» (facet changes). What the agents did in the person's things and undoing any of it. The page itself is a
-   module (changes_page.js); this only gives it its place among the Hub's screens. */
+/* Hoard Hub: «Cambios» (facet changes), what the assistants did and undoing it. The page is in changes_page.js. */
 (() => {
   'use strict';
   const H = window.HubFacets;
   if (!H) return;
-  let page = null, box = null;
-  const open = async () => { page ||= import('/ui/changes_page.js'); (await page).show(box); };
+  const page = () => import('/ui/changes_page.js');
   H.register('changes', {
-    placement: 'tab', order: 12, label: {es: 'Cambios', en: 'Changes'},
-    mount(host) { box = host; },
-    load: open,
-    copilot: {context: async () => page ? (await page).context() : {active_objects: [], view: {section: 'changes'}}},
+    placement: 'tab', label: {es: 'Cambios', en: 'Changes'}, order: 32,
+    mount: root => { page().then(module => module.mount(root)); },
+    load: () => { page().then(module => module.load()); },
   });
-  window.addEventListener('hashchange', () => { if (page && /^#hub\/changes\b/.test(location.hash)) open(); });
+  addEventListener('hashchange', () => { if (/^#hub\/changes/.test(location.hash)) page().then(module => module.load()); });
 })();
