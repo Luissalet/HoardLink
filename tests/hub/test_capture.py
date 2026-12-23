@@ -331,7 +331,7 @@ def test_over_http_a_shared_file_a_form_and_the_same_key_once(house):
         row = facet._row(first["ids"][0])
         assert row["name"] == "año.csv" and Path(row["path"]).read_bytes() == b"fecha,importe,saldo\r\n1,2,3\r\n"
         page = urllib.request.urlopen(base + "/capture", timeout=10).read().decode()
-        assert "/ui/capture.js" in page
+        assert "/ui/capture_page.js" in page
     finally:
         server.shutdown()
 

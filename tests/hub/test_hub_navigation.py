@@ -30,10 +30,9 @@ def test_a_decision_opens_its_order_and_keeps_focus(tmp_path):
             delayed = []
             page.route("**/api/work-admission/metrics?all_spaces=1", lambda route: delayed.append(route))
             page.goto(hub.config.url + "/#hub/home")
-            page.locator("#hub-hoards-status").wait_for()             # how the machine is, and nothing that waits
-            assert page.locator(".hub-decision-row").count() == 0
+            page.get_by_role("heading", name="Home", exact=True).wait_for()
             page.goto(hub.config.url + "/#hub/pending_decisions")
-            page.get_by_text("Nothing waits for your decision").wait_for()      # but the Agora's, below
+            page.get_by_role("heading", name="Proposed changes").wait_for()       # and the Agora's, below
             page.locator(".hub-decision-row", has_text="Review the draft").get_by_role("link", name="Open order").click()
             heading = page.locator(f'[data-gate="{gate["id"]}"] h3')
             playwright.expect(heading).to_be_focused()

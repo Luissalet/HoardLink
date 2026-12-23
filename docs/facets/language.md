@@ -1,7 +1,7 @@
 # Language (facet `language`)
 
-One language for the whole Hub. ES/EN in the top bar, or Settings → Language, keeps it in `<data>/hub.json` (`language`), so it
-holds for the window, for any browser and for the phone; the pages that are open take it at once (event `hub.language`).
+One language for the whole Hub. ES/EN in the top bar, keeps it in `<data>/hub.json` (`language`), so it
+holds for the window, for any browser and for the phone; a page that was open takes it on coming back to it (event `hub.language`).
 
 With nothing chosen (`auto`) it is the one of the computer: the environment, or the first of the languages in the settings of
 Windows. When the computer does not say, each browser uses its own.

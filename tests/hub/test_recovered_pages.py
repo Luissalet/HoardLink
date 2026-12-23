@@ -1,0 +1,47 @@
+"""The pages of the Hub for the proposals, the agenda, the changes and the rest open, once, and none goes over the side of a phone."""
+import pytest
+
+from ._hub_fakes import make_hub, serve, ui_url
+
+TABS = "app_orders summaries capture changes search shortcuts can modes taste prose map faults model app_host yesterday screens".split()
+
+
+def test_every_page_opens_and_fits_a_phone(tmp_path):
+    api = pytest.importorskip("playwright.sync_api")
+    hub = make_hub(tmp_path)
+    server = serve(hub)
+    try:
+        with api.sync_playwright() as p:
+            try:
+                browser = p.chromium.launch(headless=True)
+            except api.Error as error:
+                pytest.skip(f"no browser: {error}")
+            page = browser.new_page(viewport={"width": 390, "height": 844}, locale="es-ES")
+            errors = []
+            page.on("pageerror", lambda error: errors.append(str(error)))
+            page.goto(ui_url(hub, "/#hub/home"))
+            page.get_by_role("heading", name="Inicio", exact=True).wait_for()
+            fits = "document.documentElement.scrollWidth <= innerWidth"
+            for route in TABS:
+                page.evaluate("route => { location.hash = '#hub/' + route; }", route)
+                tab = page.locator(f"#tab-{route}")
+                page.wait_for_function("id => document.getElementById(id)?.innerText.trim().length > 20", arg=f"tab-{route}")
+                assert "No se pudo cargar" not in tab.inner_text() and page.evaluate(fits), route
+            page.evaluate("location.hash = '#hub/pending_decisions'")
+            page.get_by_role("heading", name="Cambios propuestos").first.wait_for()
+            page.wait_for_timeout(500)
+            assert page.get_by_role("heading", name="Cambios propuestos").count() == 1
+            assert page.evaluate(fits)
+            page.evaluate("location.hash = '#hub/today'")
+            page.get_by_label("Qué y cuándo").wait_for()
+            page.wait_for_timeout(500)
+            assert page.get_by_label("Qué y cuándo").count() == 1 and page.evaluate(fits)
+            for old, new in (("#map", "#hub/map"), ("#mesa", "#hub/home"), ("#agenda", "#hub/today")):
+                page.evaluate("old => { location.hash = old; }", old)
+                page.wait_for_function("new_ => location.hash === new_", arg=new)
+            assert errors == []
+            browser.close()
+    finally:
+        server.shutdown()
+        server.server_close()
+        hub.close()

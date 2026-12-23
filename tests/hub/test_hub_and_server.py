@@ -178,9 +178,7 @@ def test_health_and_ui(served):
     req = urllib.request.Request(url + "/")
     with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(req, timeout=5) as resp:
         html = resp.read().decode()
-    assert "Hoard Hub" in html and "/ui/shell.js" in html
-    with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(url + "/ui/shell.js", timeout=5) as resp:
-        assert "'app.js'" in resp.read().decode()  # the page loads the other screens when they are asked for
+    assert "Hoard Hub" in html and "/ui/app.js" in html
     req = urllib.request.Request(url + "/api/apps/fake/icon")
     with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(req, timeout=5) as resp:
         assert resp.headers["Content-Type"].startswith("image/png")

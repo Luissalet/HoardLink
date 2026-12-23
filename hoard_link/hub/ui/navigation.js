@@ -389,7 +389,10 @@
   }
   /** Everything that waits for an answer: the orders, the changes proposed in any app and the rest. */
   function pendingDecisions(container) {
-    import('/ui/change_proposals.js').then(({mountPending}) => mountPending(container, (slot, count) => decisionSummary(slot, '*', true, count)));
+    import('/ui/change_proposals.js').then(({mountPending}) => {
+      if (route !== 'pending_decisions') return;   // another page was opened meanwhile
+      container.replaceChildren(); mountPending(container, (slot, count) => decisionSummary(slot, '*', true, count));
+    });
   }
   function decisionSummary(container, sid, dedicated = false, told = null) {
     const slot = node('div');
@@ -483,7 +486,7 @@
     if (route === 'home') { landing.hidden = false; home(landing); }
     else if (route === 'pending_decisions') { landing.hidden = false; pendingDecisions(landing); }
     else if(route==='help'){landing.hidden=false;help(landing);}
-    else if(route==='today'){landing.hidden=false;import('/ui/agenda_page.js').then(({mount})=>{if(route==='today')mount(landing);});}
+    else if(route==='today'){landing.hidden=false;import('/ui/agenda_page.js').then(({mount})=>{if(route==='today'){landing.replaceChildren();mount(landing);}});}
     else if(route==='automation'){landing.hidden=false;automationHome(landing);}
     else if(route==='project'){landing.hidden=false;projectOverview(landing);}
     else if (route === 'projects') {

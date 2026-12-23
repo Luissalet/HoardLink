@@ -31,7 +31,7 @@
   function menu(at, rows) {
     document.querySelector(".pg-menu")?.remove();
     const box = h("div", { class: "pg-menu", role: "menu" }), away = (e) => { if (!box.contains(e.target)) shut(); }, shut = () => { box.remove(); removeEventListener("pointerdown", away, true); at.focus(); };
-    for (const r of rows) box.append(r === null ? h("hr") : r instanceof Node ? r : h("button", { class: `small${r.danger ? "danger small" : ""}`, role: "menuitem", onclick: () => { shut(); r.run(); } }, h("span", { class: "spacer" }, r.title), r.detail ? h("small", {}, r.detail) : null));
+    for (const r of rows) box.append(r === null ? h("hr") : r instanceof Node ? r : h("button", { class: r.danger ? "danger small" : "small", role: "menuitem", onclick: () => { shut(); r.run(); } }, h("span", { class: "spacer" }, r.title), r.detail ? h("small", {}, r.detail) : null));
     document.body.append(box);
     const a = at.getBoundingClientRect(), b = box.getBoundingClientRect();
     box.style.left = `${Math.max(8, Math.min(innerWidth - b.width - 8, a.right - b.width))}px`;

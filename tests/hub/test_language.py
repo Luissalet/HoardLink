@@ -48,17 +48,19 @@ def test_one_browser_chooses_and_another_follows(page_server):
             pytest.skip(f"no browser: {error}")
         mine, phone = (browser.new_context(locale=l, viewport={"width": 1280, "height": 800}).new_page() for l in ("es-ES", "en-US"))
         for page in (mine, phone):
-            page.goto(ui_url(hub, "/#mesa"))
-        mine.locator(".mz-secc a", has_text="Mesa").wait_for()
-        phone.locator(".mz-secc a", has_text="Desk").wait_for()
-        mine.locator("#hub-lang").click()                                                              # ES -> EN here
-        mine.locator(".mz-secc a", has_text="Desk").wait_for()
-        mine.locator("#hub-lang").click()                                                              # and back: the other page takes it too
-        mine.locator(".mz-secc a", has_text="Mesa").wait_for()
-        phone.locator(".mz-secc a", has_text="Mesa").wait_for()
+            page.goto(ui_url(hub, "/#hub/home"))
+        mine.get_by_role("heading", name="Inicio", exact=True).wait_for()
+        phone.get_by_role("heading", name="Home", exact=True).wait_for()
+        mine.locator("#btn-lang").click()                                                              # ES -> EN here
+        mine.get_by_role("heading", name="Home", exact=True).wait_for()
+        mine.locator("#btn-lang").click()                                                              # and back: the other page takes it too
+        mine.get_by_role("heading", name="Inicio", exact=True).wait_for()
+        mine.wait_for_function("fetch('/api/language').then(r => r.json()).then(r => r.language === 'es')")
+        phone.evaluate("dispatchEvent(new Event('focus'))")                                             # on coming back to it
+        phone.get_by_role("heading", name="Inicio", exact=True).wait_for()
         third = browser.new_context(locale="en-US").new_page()
-        third.goto(ui_url(hub, "/#mesa"))
-        third.locator(".mz-secc a", has_text="Mesa").wait_for()
+        third.goto(ui_url(hub, "/#hub/home"))
+        third.get_by_role("heading", name="Inicio", exact=True).wait_for()
         browser.close()
 
 

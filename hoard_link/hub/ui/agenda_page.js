@@ -5,7 +5,7 @@ import {api, appName, bus, button, choice, dialog, el, empty, field, heading, in
 
 const ROUTE = '/api/agenda';
 const S = {view: 'list', day: '', today: '', items: [], holidays: {}, errors: []};
-let box = null, tools = null, sheet = null, note = null, turn = 0, was = '';
+let box = null, tools = null, sheet = null, note = null, turn = 0, was = '', asked = '';
 try { const kept = localStorage.getItem('hub.agenda.view'); if (['list', 'week', 'month'].includes(kept)) S.view = kept; } catch (_) { /* the list */ }
 
 const dateOf = day => { const [y, m, d] = day.slice(0, 10).split('-').map(Number); return new Date(y, m - 1, d); };
@@ -39,8 +39,10 @@ export function mount(root) {
   sheet.append(empty(tr('Cargando…', 'Loading…')));
   box.append(heading(tr('Agenda', 'Agenda')), form, tools, note, sheet);
   root.append(box);
-  load();
+  arrive(words); load();
   keep(box, load, 60);
+  const moved = () => { if (!box?.isConnected || !root.isConnected) removeEventListener('hashchange', moved); else if (location.hash.startsWith('#hub/today?')) { arrive(words); load(); } };
+  addEventListener('hashchange', moved);
   const again = () => { if (box !== null && box.isConnected) { was = ''; load(); } else { bus.removeEventListener('lang', again); bus.removeEventListener('sphere', again); } };
   bus.addEventListener('lang', again); bus.addEventListener('sphere', again);
 }
@@ -55,6 +57,17 @@ export async function load() {
   if (signature === was) return;
   was = signature;
   paint();
+  if (asked) { const item = S.items.find(one => String(one.id) === asked); asked = ''; if (item) show(item); }
+}
+/** #hub/today?d=2026-12-24&v=week&i=<id> opens a day, a view and one of its things; &new=<sentence> leaves it written. */
+function arrive(words) {
+  const q = new URLSearchParams((/^#hub\/today\?(.*)$/.exec(location.hash) || [])[1] || '');
+  if (![...q].length) return;
+  if (/^\d{4}-\d\d-\d\d$/.test(q.get('d') || '')) S.day = q.get('d');
+  if (['list', 'week', 'month'].includes(q.get('v'))) S.view = q.get('v');
+  asked = q.get('i') || '';
+  if (q.get('new')) { words.value = q.get('new'); words.focus(); }
+  was = '';
 }
 function step(n) {
   const day = S.day || S.today;

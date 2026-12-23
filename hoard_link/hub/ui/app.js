@@ -882,6 +882,13 @@
   $("#btn-start-all").onclick = () => runBatch("start");
   $("#btn-stop-all").onclick = () => runBatch("stop");
   $("#btn-lang").onclick = () => { lang = lang === "es" ? "en" : "es"; try { localStorage.setItem("hub.lang", lang); } catch (e) { /* ignore */ } applyI18n(); render(); renderLeases(); renderLanes(); refreshBackends(); renderServices(); };
+  // One language for the whole Hub (docs/facets/language.md): the button keeps it there, and a page takes it on coming back to it.
+  let taking = false;
+  $("#btn-lang").addEventListener("click", () => { if (!taking) api("/api/language", { language: lang }).catch(() => { /* this page only */ }); });
+  addEventListener("focus", async () => {
+    const kept = await api("/api/language").catch(() => null);
+    if (kept?.language && kept.language !== lang) { taking = true; $("#btn-lang").click(); taking = false; }
+  });
   document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });
 
   applyI18n();
