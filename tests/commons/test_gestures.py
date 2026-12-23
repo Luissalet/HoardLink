@@ -72,7 +72,7 @@ def test_install_spa_puts_the_module_in_every_page_and_serves_what_it_needs(tmp_
     assert "rowsHook" in client.get(fam_gestures.FAST_PATH).text
     assert "customElements.define('hoard-preview'" in client.get(fam_gestures.SCRIPT_PATH).text
     theme = client.get(fam_gestures.THEME_PATH)
-    assert "--hoard-tinta" in theme.text
+    assert "--hoard-accent" in theme.text                      # the tone of each app; the windows take their look from the page
     assert client.get(fam_gestures.THEME_PATH, headers={"If-None-Match": theme.headers["etag"]}).status_code == 304
     for name in fam_gestures.FONTS:
         assert client.get(fam_gestures.FONTS_PATH + name).content[:4] == b"wOF2"

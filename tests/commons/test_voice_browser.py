@@ -362,10 +362,10 @@ def test_a_page_that_cannot_write_down_that_it_was_said_says_nothing(browser):
 
 
 def test_the_key_that_does_it_is_lit_in_a_page_without_the_theme(talk):
-    """A property is only registered by the page's own style: in a shadow root of a page that has none it needs a value."""
+    """The windows bring their own look: a page without the theme of the family has it whole."""
     hub = talk(plan(KEEP, DROP))
     hub.page.evaluate("window.hoardGestures.talk({ text: 'conserva la casa y descarta la carcasa' })")
     hub.window.locator(".paso").first.wait_for()
     seen = hub.page.evaluate("""() => { const root = document.querySelector('hoard-gestures').shadowRoot; const box = root.querySelector('.voz .h-cas').getBoundingClientRect();
-        return [getComputedStyle(root.querySelector('.voz .h-btn-1')).backgroundImage !== 'none', box.width === box.height && box.width <= 20]; }""")
+        return [getComputedStyle(root.querySelector('.voz .h-btn-1')).backgroundColor !== getComputedStyle(root.querySelector('.voz')).backgroundColor, box.width === box.height && box.width <= 20]; }""")
     assert seen == [True, True]
