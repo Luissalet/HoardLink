@@ -132,6 +132,22 @@ def test_a_sentence_goes_to_the_tray_with_its_author_and_its_place(browser):
     assert len(page.frames) == 1, "nothing is left on the page"
 
 
+@pytest.mark.parametrize("theme,ground,ink", [("dark", "rgb(36, 34, 27)", "rgb(236, 233, 225)"), ("light", "rgb(255, 253, 248)", "rgb(36, 33, 26)")])
+def test_the_palette_over_a_page_has_the_colours_of_the_hub_and_copies(browser, theme, ground, ink):
+    browser.worker.evaluate("(theme)=>chrome.storage.local.set({theme})", theme)
+    try:
+        page = browser.open("noticias")
+        browser.press(page)
+        page.evaluate(SELECT, "p1")
+        frame = browser.palette(page)
+        worn = frame.evaluate(f"(() => {{ const box = [{SHADOW}, ...{SHADOW}.querySelectorAll('*')].map((n) => getComputedStyle(n)).find((s) => s.backgroundColor.startsWith('rgb(')); return [box.backgroundColor, box.color]; }})()")
+        assert worn == [ground, ink] and frame.evaluate("getComputedStyle(document.body).backgroundColor") == "rgba(0, 0, 0, 0)"
+        frame.locator("hoard-gestures dialog[open] .h-fila", has_text="Copiar con su autor").first.click()
+        frame.locator("hoard-gestures .h-toast", has_text="Copiado").wait_for(timeout=3000)
+    finally:
+        browser.worker.evaluate("chrome.storage.local.remove('theme')")
+
+
 def test_a_highlight_is_found_again_when_the_page_has_changed(browser):
     page = browser.open("noticias")
     browser.press(page)

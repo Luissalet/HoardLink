@@ -64,7 +64,7 @@ const forget = (url) => checks.delete(publicAddress(url));
 async function badge(tabId, got, why) {
   const w = await words(); const total = got?.total || 0;
   const title = why && why !== 'page' ? w.quietShort[why] : total ? got.things.slice(0, 6).map((t) => [w.how[t.how], t.how === 'saved' ? t.app_name : t.title].filter(Boolean).join(': ')).concat(got.marks?.length ? [`${w.marks}: ${got.marks.length}`] : []).join('\n') : 'Hoard';
-  await Promise.allSettled([chrome.action.setBadgeText({ tabId, text: total ? String(Math.min(99, total)) : '' }), chrome.action.setBadgeBackgroundColor({ tabId, color: '#3a3a39' }), chrome.action.setBadgeTextColor?.({ tabId, color: '#f0c672' }), chrome.action.setTitle({ tabId, title: `${title}` })]);
+  await Promise.allSettled([chrome.action.setBadgeText({ tabId, text: total ? String(Math.min(99, total)) : '' }), chrome.action.setBadgeBackgroundColor({ tabId, color: '#2f2c25' }), chrome.action.setBadgeTextColor?.({ tabId, color: '#e2b24c' }), chrome.action.setTitle({ tabId, title: `${title}` })]);
 }
 let settle = 0;
 const soon = (tabId) => { clearTimeout(settle); settle = setTimeout(async () => { const tab = await chrome.tabs.get(tabId).catch(() => null); if (tab?.active) { await look(tab); tell({ what: 'tab:changed', tabId }); } }, 250); };
@@ -161,13 +161,13 @@ async function snapshot(tab, box) {
 async function fold(tab) {
   const why = await quietOf(tab.url); if (why) { await badge(tab.id, null, why); return { ok: false, error: (await words()).quietShort[why] }; }
   const flag = (text, color) => { chrome.action.setBadgeBackgroundColor({ tabId: tab.id, color }); chrome.action.setBadgeText({ tabId: tab.id, text }); };
-  flag('…', '#3a3a39');
+  flag('…', '#2f2c25');
   try {
     const taken = await captureTab(tab); let out;
     try { out = await post('/api/browser/keep', { what: 'page', page: { url: tab.url, title: tab.title || '' }, ...taken, purpose: 'fold' }, 120000); if (!out.open) throw new HubError('no links', 0); await chrome.tabs.create({ url: out.open, index: tab.index + 1, active: true }); }
     catch (error) { if (!(error instanceof HubError) || error.status) throw error; out = await foldWithoutHub(tab, taken, cleanBase((await settings()).linksUrl, DEFAULTS.linksUrl)); if (!out.ok) throw new Error(out.error); }
     forget(tab.url); await look(await chrome.tabs.get(tab.id), { fresh: true }); return { ok: true, id: out.id || out.thing?.uri, title: out.title || out.thing?.title, existing: out.existing };
-  } catch (error) { flag('!', '#a8322f'); await chrome.action.setTitle({ tabId: tab.id, title: `Links: ${error.message}` }); return { ok: false, error: error.message }; }
+  } catch (error) { flag('!', '#c4463a'); await chrome.action.setTitle({ tabId: tab.id, title: `Links: ${error.message}` }); return { ok: false, error: error.message }; }
 }
 
 // ------------------------------------------------------------------------------------------------------------ highlights

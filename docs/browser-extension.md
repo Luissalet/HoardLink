@@ -48,6 +48,8 @@ goes with the fields the page itself declares.
 `sw.js` is the worker; `lib/` what it shares with its pages (Hub client, quiet sites, words, capture); `page/` what is put on a page when asked;
 `ui/` the palette frame, the panel and the settings; `agent/` Faustus's hands. `common/` and four files of `agent/` are copies:
 `python scripts/sync_extension.py [--faustus DIR]` brings them, `--check` says what is behind.
+Its pages have the look of the Hub: `common/theme.css` is the shared theme and `ui/look.css` the Hub's parts and its light colours; the palette takes
+both from there.
 
 The Hub's side is the facet `browser` (`hoard_link/hub/browser_extension.py`). The browser itself writes the origin of the requests, which no page
 can send:

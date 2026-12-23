@@ -1,15 +1,17 @@
 /* Over a web page: nothing of ours but what floats. */
-@media (pointer: fine) { html[data-hoard-app="web"] { --hoard-alto: 28px; --hoard-fila: 30px; } }
-html, body { height: 100%; margin: 0; overflow: hidden; }
+html, body { height: 100%; overflow: hidden; }
 html[data-over], html[data-over] body { color-scheme: normal; background: transparent !important; }
-.marca { position: fixed; inset: 0; display: flex; flex-direction: column; border-radius: var(--hoard-r3, 7px); overflow: hidden; color: var(--hoard-tinta); }
-.marca .cita { margin: 10px 12px 8px; max-height: 36px; font: 400 var(--hoard-f1)/18px var(--hoard-sans); color: var(--hoard-tinta-2); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; flex: none; }
-.marca textarea { flex: 1; min-height: 0; width: auto; height: auto; margin: 0 8px; padding: 6px 8px; resize: none; line-height: 19px; }
-.marca .pie { display: flex; align-items: center; gap: 6px; padding: 8px; flex: none; }
-.marca .siempre { display: flex; align-items: center; gap: 8px; padding: 8px 12px 0; font-size: var(--hoard-f1); color: var(--hoard-tinta-2); flex: none; }
-.marca .siempre .h-crece { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The gestures take the look of what is under them (common/gestures.js). Here that is the Hub's, and nobody sees it. */
+.look { position: fixed; inset: 0; opacity: 0; background: var(--hoard-deep); }
+.look article { width: 300px; height: 80px; border: 1px solid var(--hoard-border); border-radius: 10px; background: var(--hoard-surface); }
+.look button { background: var(--hoard-elevated); }
+.marca { color-scheme: dark; position: fixed; inset: 0; display: flex; flex-direction: column; overflow: hidden; border: 1px solid var(--hoard-border-hover); border-radius: 12px; background: var(--hoard-surface); }
+html[data-theme="light"] .marca { color-scheme: light; }
+.marca .cita { flex: none; margin: 12px 14px 8px; max-height: 36px; font-size: 12px; line-height: 18px; color: var(--hoard-text-muted); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.marca textarea { flex: 1; min-height: 0; width: auto; margin: 0 12px; resize: none; line-height: 20px; background: var(--hoard-sunken); }
+.marca .pie { flex: none; display: flex; align-items: center; gap: 6px; padding: 10px 12px 12px; }
+.marca .siempre { flex: none; display: flex; align-items: center; gap: 8px; padding: 8px 14px 0; font-size: 12px; color: var(--hoard-text-muted); cursor: pointer; }
 .tintas { display: flex; gap: 2px; margin-right: auto; }
-.tintas button { width: 24px; height: 24px; padding: 0; border: 0; border-radius: var(--hoard-r2, 5px); background: none; display: grid; place-items: center; cursor: pointer; }
-.tintas button::before { content: ''; width: 14px; height: 14px; border-radius: 3px; background: var(--c); box-shadow: inset 0 0 0 1px rgb(0 0 0 / .25); }
-.tintas button[aria-pressed="true"] { background: var(--hoard-elegido); box-shadow: inset 0 0 0 1px var(--hoard-acento); }
-.tintas button:focus-visible { outline: 2px solid var(--hoard-acento); outline-offset: 1px; }
+.tintas button { width: 26px; min-height: 26px; padding: 0; border-color: transparent; }
+.tintas button::before { content: ''; width: 14px; height: 14px; border-radius: 50%; background: var(--c); }
+.tintas button[aria-pressed="true"] { border-color: var(--hoard-accent); background: var(--hoard-accent-soft); }

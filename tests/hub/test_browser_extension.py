@@ -4,6 +4,7 @@ from __future__ import annotations
 import base64
 import io
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -18,6 +19,22 @@ import sync_extension      # noqa: E402
 
 def test_the_copies_in_the_extension_are_the_shared_files():
     assert [str(p) for p in sync_extension.behind()] == [], "run scripts/sync_extension.py"
+
+
+def test_its_pages_wear_the_colours_of_the_hub():
+    look = (ext.FOLDER / "ui" / "look.css").read_text(encoding="utf-8")
+    hub = (ext.FOLDER.parent / "ui" / "design-system.css").read_text(encoding="utf-8")
+    block = lambda css, start: dict(re.findall(r"(--[a-z0-9-]+):\s*([^;]+);", css.split(start, 1)[1].split("\n}", 1)[0]))      # noqa: E731
+    ours, theirs = block(look, 'html[data-theme="light"] {'), block(hub, 'html[data-hub-theme="light"] {')
+    assert len(ours) > 18 and ours == {name: theirs[name] for name in ours}
+    theme = (ext.FOLDER / "common" / "theme.css").read_text(encoding="utf-8")
+    known = set(re.findall(r"(--[a-z0-9-]+)\s*:", theme + look))
+    for page in ("panel", "options", "palette"):
+        html = (ext.FOLDER / "ui" / f"{page}.html").read_text(encoding="utf-8")
+        assert 'data-hoard-app="hub"' in html and html.index("common/theme.css") < html.index("look.css") < html.index(f"{page}.css")
+        css = (ext.FOLDER / "ui" / f"{page}.css").read_text(encoding="utf-8")
+        assert set(re.findall(r"var\((--[a-z0-9-]+)\)", css + look)) <= known | {"--c"}
+        assert not re.search(r"#[0-9a-f]{3,8}\b", css, re.I), "a colour of its own"
 
 
 def test_the_id_is_the_one_of_the_key_in_the_manifest():

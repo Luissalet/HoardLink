@@ -1,18 +1,17 @@
-html, body { margin: 0; min-height: 100%; background: var(--hoard-base); }
-main { max-width: 620px; padding: 16px 20px 40px; margin: 0; }
-h1 { margin: 0 0 12px; font-size: var(--hoard-f3); line-height: 22px; font-weight: 600; }
-section { border-top: 1px solid var(--hoard-linea); padding: 14px 0; }
-h2 { margin: 0 0 8px; font-size: var(--hoard-f2); line-height: 20px; font-weight: 600; }
-p { margin: 0 0 8px; line-height: 20px; color: var(--hoard-tinta-2); }
-.dato { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 12px; align-items: center; min-height: 34px; }
-.dato > span { color: var(--hoard-tinta-2); }
+main { max-width: 760px; margin: 0 auto; padding: 24px 22px 48px; }
+h1 { margin: 0 0 16px; font-size: 25px; line-height: 1.25; font-weight: 650; }
+section { display: grid; gap: 10px; margin: 0 0 16px; padding: 16px; border: 1px solid var(--hoard-border); border-radius: 10px; background: var(--hoard-surface); }
+section .field { background: var(--hoard-sunken); }
+h2 { font-size: 16px; line-height: 1.25; font-weight: 600; }
+section > p { color: var(--hoard-text-muted); }
+section > button { justify-self: start; }
+.dato { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 2px 14px; align-items: center; min-height: 34px; }
+.dato > span { color: var(--hoard-text-muted); }
 .dato > div { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.dato .h-campo { flex: 1; min-width: 0; }
-.dato small { grid-column: 2; margin-top: -4px; color: var(--hoard-tinta-3); font-size: var(--hoard-f1); line-height: 18px; }
-.sitios { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 8px; padding: 0; list-style: none; }
-.sitios li { display: flex; align-items: center; gap: 4px; height: 26px; padding: 0 2px 0 9px; border-radius: var(--hoard-r2); background: var(--hoard-alza); }
-.sitios button { width: 22px; height: 22px; }
+.dato small { grid-column: 2; }
+.sitios { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.sitios li { display: flex; align-items: center; gap: 2px; padding: 0 2px 0 10px; border: 1px solid var(--hoard-border); border-radius: 999px; background: var(--hoard-elevated); font-size: 12px; }
+.sitios button { width: 24px; min-height: 24px; border: 0; border-radius: 50%; }
+.sitios .ic { width: 12px; height: 12px; }
 .nuevo { display: flex; gap: 6px; }
-.nuevo .h-campo { flex: 1; min-width: 0; }
-.h-ic { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.35; stroke-linecap: round; }
-@media (max-width: 560px) { .dato { grid-template-columns: 1fr; gap: 4px; padding: 6px 0; } .dato small { grid-column: 1; } }
+@media (max-width: 560px) { main { padding: 18px 12px 40px; } .dato { grid-template-columns: 1fr; gap: 4px; } .dato small { grid-column: 1; } }

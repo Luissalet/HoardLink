@@ -1,6 +1,6 @@
-::highlight(hoard-amber) { background-color: rgb(240 178 52 / .42); }
-::highlight(hoard-green) { background-color: rgb(98 184 110 / .40); }
-::highlight(hoard-blue) { background-color: rgb(92 160 222 / .40); }
+::highlight(hoard-amber) { background-color: rgb(226 178 76 / .42); }
+::highlight(hoard-green) { background-color: rgb(91 191 134 / .40); }
+::highlight(hoard-blue) { background-color: rgb(127 166 217 / .42); }
 ::highlight(hoard-pink) { background-color: rgb(224 118 156 / .38); }
-::highlight(hoard-note) { text-decoration: underline 1.5px rgb(196 132 20); }
-::highlight(hoard-flash) { background-color: rgb(240 178 52 / .85); color: #1b1a17; }
+::highlight(hoard-note) { text-decoration: underline 1.5px rgb(140 96 12); }
+::highlight(hoard-flash) { background-color: rgb(226 178 76 / .85); color: #1b1813; }

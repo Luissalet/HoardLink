@@ -1,0 +1,78 @@
+/* The look of the extension's own pages: the colours, the letter and the parts of the Hub (style.css and design-system.css).
+   The colours of the dark one come from common/theme.css, the shared theme; the light ones are those of the Hub's own light
+   theme (tests/hub/test_browser_extension.py compares them) and go with data-theme="light" on <html>. The windows of the
+   gestures take all this from here by themselves. */
+:root {
+  color-scheme: dark;
+  --green: #5bbf86;
+  --amber: #e2b24c;
+  --red: #e07a6e;
+  --blue: #7fa6d9;
+  scrollbar-color: var(--hoard-border-hover) transparent;
+}
+html[data-theme="light"] {
+  color-scheme: light;
+  --hoard-deep: #f6f3ec;
+  --hoard-sunken: #ece7dc;
+  --hoard-surface: #fffdf8;
+  --hoard-elevated: #f2eee5;
+  --hoard-hover: #ebe5d8;
+  --hoard-border: #dcd4c4;
+  --hoard-border-hover: #b5ab96;
+  --hoard-text: #24211a;
+  --hoard-text-muted: #595346;
+  --hoard-text-dim: #6e675a;
+  --hoard-accent: #8c600c;
+  --hoard-accent-strong: #714d08;
+  --hoard-accent-dim: #a87618;
+  --hoard-accent-ink: #fffdf8;
+  --hoard-accent-rgb: 140, 96, 12;
+  --hoard-accent-soft: rgba(140, 96, 12, 0.11);
+  --hoard-accent-line: rgba(140, 96, 12, 0.34);
+  --hoard-shadow: 0 10px 30px rgba(60, 46, 18, 0.16);
+  --green: #2c7a4f;
+  --amber: #8c600c;
+  --red: #b0433a;
+  --blue: #2e5d9c;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { margin: 0; background: var(--hoard-deep); color: var(--hoard-text); font: 400 14px/1.5 var(--hoard-font-sans); }
+h1, h2, p { margin: 0; }
+small, .hint { color: var(--hoard-text-muted); font-size: 12px; }
+:focus-visible { outline: 2px solid var(--hoard-accent); outline-offset: 1px; }
+
+button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 34px; padding: 6px 12px; border: 1px solid var(--hoard-border); border-radius: 8px; background: transparent; color: var(--hoard-text); font: inherit; line-height: 1.3; cursor: pointer; transition: background .12s, border-color .12s; }
+button:hover { background: var(--hoard-elevated); border-color: var(--hoard-border-hover); }
+button:disabled { opacity: .38; cursor: not-allowed; }
+button.primary { border-color: transparent; background: var(--hoard-accent); color: var(--hoard-accent-ink); font-weight: 600; }
+button.primary:hover { background: var(--hoard-accent-strong); }
+button.small { min-height: 28px; padding: 3px 9px; font-size: 12px; }
+button.icon { width: 34px; padding: 0; flex: none; }
+button.icon.small { width: 28px; }
+button.plain { border-color: transparent; color: var(--hoard-text-muted); }
+button.plain:hover { background: var(--hoard-elevated); color: var(--hoard-text); }
+.ic { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
+.grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.field { width: 100%; min-width: 0; min-height: 34px; padding: 6px 10px; border: 1px solid var(--hoard-border); border-radius: 8px; background: var(--hoard-surface); color: var(--hoard-text); font: inherit; }
+.field::placeholder { color: var(--hoard-text-dim); }
+.field:focus { border-color: var(--hoard-accent); outline: 0; }
+.field[aria-invalid="true"] { border-color: var(--red); }
+input[type="checkbox"] { width: 16px; height: 16px; margin: 0; flex: none; accent-color: var(--hoard-accent); cursor: pointer; }
+.err { color: var(--red); font-size: 12px; }
+kbd { padding: 1px 6px; border: 1px solid var(--hoard-border); border-radius: 4px; color: var(--hoard-text-muted); font: 12px/18px var(--hoard-font-mono); }
+.seg { display: inline-flex; flex: none; border: 1px solid var(--hoard-border); border-radius: 8px; overflow: hidden; }
+.seg button { min-height: 32px; padding: 4px 12px; border: 0; border-radius: 0; color: var(--hoard-text-muted); }
+.seg button + button { border-left: 1px solid var(--hoard-border); }
+.seg button[aria-pressed="true"] { background: var(--hoard-accent-soft); color: var(--hoard-accent); font-weight: 650; }
+.seg button:focus-visible { outline-offset: -2px; }
+
+.row { display: flex; align-items: center; justify-content: flex-start; gap: 8px; width: 100%; min-height: 34px; padding: 5px 8px; border: 0; border-radius: 8px; background: transparent; color: var(--hoard-text); text-align: start; }
+button.row:hover, .row[data-hoard-thing]:hover { background: var(--hoard-accent-soft); }
+.row b { font-weight: 600; }
+.row small { flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row > .ic { color: var(--hoard-text-dim); }
+.notice { display: flex; align-items: center; gap: 8px; padding: 8px 8px 8px 12px; border: 1px solid var(--hoard-border); border-radius: 10px; background: var(--hoard-surface); color: var(--hoard-text-muted); }
+.notice .grow { white-space: normal; }
+.menu { padding: 6px; border: 1px solid var(--hoard-border-hover); border-radius: 10px; background: var(--hoard-elevated); box-shadow: var(--hoard-shadow); }
