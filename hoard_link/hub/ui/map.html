@@ -6,6 +6,7 @@
 <title>Mapa</title>
 <link rel="icon" href="/ui/hub-icon-128.png" type="image/png">
 <meta name="theme-color" content="#111110">
+<script>{const q=new URLSearchParams(location.search);if(!q.get('screen'))location.replace('/'+(location.hash.includes('hub-session=')?location.hash.replace(/&view=[^&]*/,'')+'&view=hub%2Fmap':'#hub/map'));}</script>
 <script src="/ui/browser-session.js"></script>
 <script>try{const d=document.documentElement;d.lang=(localStorage.getItem('hub.lang')||navigator.language||'es').startsWith('es')?'es':'en';if(localStorage.getItem('hub.theme')==='light')d.dataset.theme='light';if(new URLSearchParams(location.search).get('screen'))d.dataset.theme='dark'}catch(e){}</script>
 <link rel="stylesheet" href="/ui/hoard-theme.css">

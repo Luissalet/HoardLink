@@ -30,8 +30,17 @@ export function mount(box) {
   keep(root, load, 8);
 }
 
+/** #hub/shortcuts?run=…: what one time left, from a notice. */
+async function fromAddress() {
+  const id = new URLSearchParams((/^#hub\/shortcuts\?(.*)$/.exec(location.hash) || [])[1] || '').get('run');
+  if (!id) return;
+  history.replaceState(null, '', '#hub/shortcuts');
+  const answer = await api(`${ROUTE}/run?id=${encodeURIComponent(id)}`);
+  if (answer.run) dialog(text(answer.run.name), body => body.append(node('ul', 'pg-lines', runLine(answer.run)))); else notice(said(answer), {bad: true});
+}
 export async function load() {
   if (!list) return;
+  fromAddress();
   const mine = ++turn, answer = await api(ROUTE).catch(() => null);
   if (mine !== turn) return;
   if (!answer?.ok) { list.replaceChildren(empty(said(answer))); return; }

@@ -28,19 +28,48 @@ export function mount(root) {
   keep(root, load, 5);
 }
 
-async function put(words, files) {
+async function put(words, files, title = '') {
   if (!words && !files.length) return false;
-  let answer;
-  if (files.length) {
-    const body = new FormData();
-    if (words) body.append('note', words);
-    body.append('source', 'drop');
-    for (const file of files) body.append('files', file, file.name);
-    try { const response = await fetch(ROUTE + '/add', {method: 'POST', body}); answer = await response.json(); if (answer.ok === undefined) answer.ok = response.ok; } catch (error) { answer = {ok: false, error: String(error)}; }
-  } else answer = await api(ROUTE + '/add', {...(/^https?:\/\/\S+$/.test(words) ? {url: words} : {text: words}), source: 'paste'});
-  if (!answer.ok) { notice(said(answer), {bad: true}); return false; }
+  const form = new FormData();
+  form.set('source', files.length ? 'drop' : 'paste'); form.set('key', crypto.randomUUID?.() || String(Math.random()).slice(2));
+  if (title) form.set('title', title);
+  if (files.length && words) form.set('note', words); else if (words) form.set(/^https?:\/\/\S+$/.test(words) ? 'url' : 'text', words);
+  for (const file of files) form.append('files', file, file.name || tr('Archivo', 'File'));
+  const answer = await sent(form, title || files[0]?.name || words.slice(0, 60));
+  if (answer.queued) { notice(tr('Guardado aquí. Sube al volver la conexión.', 'Kept here. It goes up when the connection is back.')); await load(); return true; }
+  if (!answer.ok) { notice(answer.error === 'space' ? tr('No queda sitio en este aparato.', 'There is no room left on this device.') : said(answer), {bad: true}); return false; }
   state = 'waiting'; was = ''; await load();
   return true;
+}
+/** Without a connection the phone keeps it and sends it, once, when the Hub answers again (offline.js, on the page of its own). */
+async function sent(form, title) {
+  const away = window.hoardOffline;
+  if (away?.send) { try { const answer = await away.send(ROUTE + '/add', {body: form, title, first: form.has('files')}); return answer.queued || answer.error === 'space' ? answer : {...answer.data, ok: answer.ok !== false && answer.data?.ok !== false}; } catch (_) { /* straight to the Hub */ } }
+  try { const response = await fetch(ROUTE + '/add', {method: 'POST', body: form}), answer = await response.json().catch(() => ({})); return {...answer, ok: answer.ok ?? response.ok}; } catch (_) { return {ok: false, error: tr('El Hub no responde.', 'The Hub is not answering.')}; }
+}
+async function unsent() {
+  try { return ((await window.hoardOffline?.waiting?.()) || []).filter(one => String(one.url).startsWith(ROUTE + '/add')).reverse(); } catch (_) { return []; }
+}
+const queued = one => { const box = node('article', 'pg-card', node('div', 'pg-line', node('div', 'pg-title', el('b', '', String(one.title || '')), el('small', '', tr('Sube al volver la conexión', 'It goes up when the connection is back'))), button(tr('Quitar', 'Remove'), async () => { await window.hoardOffline.drop(one.id); was = ''; load(); }, 'ghost small'))); box.dataset.q = one.id; return box; };
+
+/** /capture: this page alone, for the share sheet of a phone and the shortcut of the computer, with what is on its clipboard. */
+export async function alone(root) {
+  document.title = tr('Capturar', 'Capture');
+  await import('/api/family/offline.js').catch(() => {});
+  let forced = false; try { forced = Boolean(localStorage.getItem('hub.offline')); } catch (_) { /* no storage */ }
+  if (forced || !/^(localhost|127\.|\[::1\])/.test(location.hostname)) void window.hoardOffline?.register();
+  const clip = el('div'), box = el('div'); root.append(clip, box); mount(box); load();
+  if (new URLSearchParams(location.search).get('saved')) notice(tr('Guardado aquí. Sube al volver la conexión.', 'Kept here. It goes up when the connection is back.'));
+  addEventListener('hoard-offline', () => { clearTimeout(alone.timer); alone.timer = setTimeout(() => { was = ''; load(); }, 300); });
+  if (!window.hoardCapture) return;
+  const offer = async () => {
+    const got = await window.hoardCapture.peek().catch(() => null);
+    clip.replaceChildren(...got ? [node('article', 'pg-card pg-drop', node('div', 'pg-line', node('div', 'pg-title', el('b', '', tr('Del portapapeles', 'From the clipboard')), el('small', '', got.text || got.name || '')), button(tr('Capturar', 'Capture'), async () => {
+      const taken = await window.hoardCapture.take().catch(() => null); clip.replaceChildren();
+      if (taken?.data) await put('', [new File([Uint8Array.from(atob(taken.data), char => char.charCodeAt(0))], taken.name, {type: taken.type})]); else if (taken) await put(taken.url || taken.text || '', []);
+    }, 'primary small')))] : []);
+  };
+  offer(); window.hoardCapture.onShown?.(() => { offer(); load(); });
 }
 let recorder = null;
 async function voice(target) {
@@ -56,13 +85,14 @@ async function voice(target) {
 export async function load() {
   if (!list) return;
   const mine = ++turn, answer = await api(`${ROUTE}?state=${state}&limit=60`).catch(() => null);
+  const kept = state === 'waiting' ? await unsent() : [];
   if (mine !== turn) return;
-  if (!answer?.ok) { list.replaceChildren(empty(said(answer))); return; }
+  if (!answer?.ok) { list.replaceChildren(...kept.map(queued), ...(kept.length ? [] : [empty(tr('El Hub no responde.', 'The Hub is not answering.'))])); was = ''; return; }
   badge ||= document.getElementById('capture-badge'); if (badge) badge.textContent = answer.counts.waiting || '';
-  const signature = JSON.stringify([state, answer.entries, tr('es', 'en')]);
+  const signature = JSON.stringify([state, answer.entries, kept.map(one => one.id), tr('es', 'en')]);
   if (signature === was || list.contains(document.activeElement) && ['INPUT', 'SELECT'].includes(document.activeElement.tagName)) return;
   was = signature;
-  list.replaceChildren(...answer.entries.length ? answer.entries.map(card) : [empty(state === 'waiting' ? tr('No hay nada por colocar.', 'There is nothing to place.') : tr('Nada por aquí.', 'Nothing here.'))]);
+  list.replaceChildren(...kept.map(queued), ...answer.entries.length ? answer.entries.map(card) : kept.length ? [] : [empty(state === 'waiting' ? tr('No hay nada por colocar.', 'There is nothing to place.') : tr('Nada por aquí.', 'Nothing here.'))]);
 }
 async function post(path, body, done, back) {
   const answer = await api(ROUTE + path, body);

@@ -14,6 +14,8 @@ export async function load() {
   list.replaceChildren(node('div', 'tab-tools', el('span', 'hint', tr('Foto del ', 'Photo of ') + when(answer.photo.taken) + (answer.photo.expires ? tr(' · se borra el ', ' · deleted on ') + when(answer.photo.expires) : '')),
     button(tr('Borrar la foto', 'Delete the photo'), async () => { if (await sure(tr('¿Borrar la foto? Después no se puede volver a la versión anterior.', 'Delete the photo? After that nothing can go back to the earlier version.'), tr('Borrar la foto', 'Delete the photo'))) { const done = await api('/api/yesterday/delete', {confirm: true}); if (!done.ok) notice(said(done), {bad: true}); load(); } }, 'ghost danger small')),
     ...answer.apps.map(row));
+  const asked = answer.apps.find(app => app.id === new URLSearchParams(location.hash.split('?')[1] || '').get('app'));
+  if (asked && /^#hub\/yesterday\?/.test(location.hash)) { history.replaceState(null, '', '#hub/yesterday'); if (!asked.on_yesterday) ask(asked); }
 }
 function row(app) {
   const can = ['whole', 'partial'].includes(app.state);

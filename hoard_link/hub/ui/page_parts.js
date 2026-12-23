@@ -41,7 +41,7 @@ export function button(label, action, kind = 'small') {
 
 export function appIcon(app) {
   const image = el('img', 'pg-icon');
-  image.src = app && app !== 'hub' && window.hubAppIcon ? window.hubAppIcon(app) : '/ui/hub-icon-128.png';
+  image.src = !app || app === 'hub' ? '/ui/hub-icon-128.png' : window.hubAppIcon ? window.hubAppIcon(app) : `/api/apps/${encodeURIComponent(app)}/icon`;
   image.alt = '';
   image.onerror = () => { image.onerror = null; image.src = '/ui/fallback-icon.svg'; };
   return image;

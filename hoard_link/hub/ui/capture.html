@@ -2,19 +2,26 @@
 <html lang="es" data-hoard-app="hub">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Capturar</title>
 <link rel="icon" href="/ui/hub-icon-128.png" type="image/png">
 <link rel="manifest" href="/manifest.webmanifest">
-<meta name="theme-color" content="#212120">
+<meta name="theme-color" content="#1c1a14">
 <script src="/ui/browser-session.js"></script>
-<script>try{const d=document.documentElement;d.lang=(localStorage.getItem('hub.lang')||navigator.language||'es').startsWith('es')?'es':'en';if(localStorage.getItem('hub.theme')==='light')d.dataset.theme='light';}catch(e){}</script>
+<script>try{const d=document.documentElement;d.lang=(localStorage.getItem('hub.lang')||navigator.language||'es').startsWith('es')?'es':'en';if(localStorage.getItem('hub.theme')==='light')d.dataset.hubTheme='light';}catch(e){}</script>
 <link rel="stylesheet" href="/ui/hoard-theme.css">
-<link rel="stylesheet" href="/ui/shell.css">
-<link rel="stylesheet" href="/ui/capture.css">
-<script type="module">import {page} from '/ui/capture.js'; page(document.getElementById('cap'));</script>
+<link rel="stylesheet" href="/ui/style.css">
+<link rel="stylesheet" href="/ui/interiors.css">
+<link rel="stylesheet" href="/ui/compact.css">
+<link rel="stylesheet" href="/ui/design-system.css">
+<link rel="stylesheet" href="/ui/pages.css">
+<link rel="stylesheet" href="/ui/browser-session.css">
 </head>
-<body class="h">
-<main id="cap" class="cap-pagina"></main>
+<body>
+<main id="hub-content"><div class="tab-body pg-alone"></div></main>
+<div id="toasts" class="toasts"></div>
+<script src="/ui/facets.js" data-alone></script>
+<script src="/ui/open_uri.js"></script>
+<script type="module">import {alone} from '/ui/capture_page.js'; alone(document.querySelector('.pg-alone'));</script>
 </body>
 </html>

@@ -187,5 +187,7 @@
     // facets poll on their own clock (ctx.every); one shared timer keeps it cheap
     setInterval(() => { for (const f of registry) if (f.tick && (f.placement !== "tab" || (!$('#family-panel').hidden && !$('#family-body').hidden && f._btn?.classList.contains("on")))) { try { f.tick(ctx); } catch (e) { /* ignore */ } } }, 5000);
   }
+  // A page of its own that only borrows these helpers (capture.html) has no tabs to fill.
+  if (document.currentScript?.dataset.alone !== undefined) return;
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot); else boot();
 })();

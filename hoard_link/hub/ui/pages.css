@@ -68,3 +68,5 @@
 .sr-things h2 { margin: 0 0 8px; font-size: var(--hub-fs-4); }
 .sr-things mark { background: color-mix(in srgb, var(--amber, #fc0) 40%, transparent); color: inherit; border-radius: 2px; }
 .tab-body .hub-empty:has(button) { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.pg-alone { max-width: 860px; margin: 16px auto; }
+@media (max-width: 600px) { .pg-alone { margin: 8px; } }
