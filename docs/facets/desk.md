@@ -7,27 +7,14 @@ and one line every time a thing changes. All of it lives in `<data>/desk.db` and
 
 ## The page
 
-The Hub has no page of its own for the Desk today: `#mesa` leads to Home, its files (`hub/ui/desk*.js`) are kept out of the page, and
-the things are found in Search. The routes and tools below work, and this is what the page did with them.
+Inbox, **Desk** (`#hub/desk`, `ui/desk_page.js`; `#mesa` leads there): a list by project or by day, with a filter by words and by app.
 
 | Part | What it does |
 |---|---|
-| Shelves | Every thing with its own preview, in its own proportions, by project or by day (**By recent**). A shelf takes one of each kind in turn, never three of a kind side by side, and the rest of a kind is piled. Loose records (an expense, a contact), a table with no rows and a page that says nothing share one line below. A table in a small view shows whole columns, fewer of them when it is narrow. |
-| Its day | The day somebody did something with it. When an app reads its papers again, moves its data or looks at a price, a thing keeps the day it had (`hoard_link/hub/touched.py`); an app that knows better sends `touched`. |
-| Projects | The six used last and the rest one press away. Those an order or a trial left in an app stand apart under **Orders and trials**; one made here by hand is never one of them. |
-| At the end | **Gathered by the agents**: what a robot found to read, and what the agents keep for themselves (skills, procedures, notes to each other). A thing titled with its address is called by what is said of it. |
-| List | The same things by day, one line each. Both draw only what is on screen: 2,000 things scroll the same as 20. |
-| Top | What the night left and the changes proposed by any app, with the change itself in the row; the day's suggestion; things that look like one project; what is new. One suggestion at a time: the next takes its place when it is answered. |
-| Chosen | What it is, what it comes from and what came from it, **Turn into…** with the route and how long it takes, now or tonight, earlier versions, its project, its title where the app allows it. |
-| Nothing chosen | What is under way, what is left for tonight, what is overdue, due today and in the next days, done or moved to tomorrow right there. |
-| Time | The bar at the bottom shows how much changed each day. A day shows the Desk as it was. On a phone, in a low window or in a mode without it, **See another day** (the filter button, or Ctrl K) brings it. |
-| Modes, search, filters | A mode chooses types, apps and projects (`docs/facets/modes.md`). |
-
-Keys: Space looks, Enter opens in its app, P asks Faustus, E has something done, L moves to a project, B leaves it in the tray, F2
-changes the title, Del takes it off the page, Ctrl Z undoes, `/` searches, arrows move, Esc lets go.
-
-On a phone the first thing is what the night left, one card at a time with its two buttons under the thumb; a thing opens a
-sheet, and the section list stands at the bottom.
+| Days | Two weeks at a time, with how much changed each day. A press shows every thing as it was at the end of that day, and what changed or went since |
+| Projects | Made here or already used by the apps, joined by name: rename, move up or down, remove (its things stay in their apps) |
+| A thing | Opens in its app. **More**: its project, its title where the app allows it, off the Desk, and its earlier states, each to bring back |
+| Above | One idea at a time of loose things that look like one project |
 
 ## Bringing something back
 
@@ -56,16 +43,3 @@ Tools: `hub_desk`, `hub_desk_place`, `hub_desk_project`, `hub_desk_hide`, `hub_d
 `hub_desk_title`, `hub_desk_ideas`, `hub_desk_due`.
 
 Event: `desk.changed` when the arrangement changes.
-
-## What the page keeps in the browser
-
-The last copy of the things, the arrangement and the previews are in IndexedDB, so the page paints before the Hub answers and
-then corrects itself. View, size, grouping and mode are in `localStorage` (`hub.desk.2`). Without a connection it goes on
-showing that copy, and what is decided is sent when the connection is back.
-
-## Pieces
-
-`shell.js` draws the frame (sections, status bar, phone bar) and loads the older screens the first time one is opened.
-`desk.js` wires the page and its actions, `desk_data.js` holds the data, `desk_board.js` lays out shelves and list,
-`desk_panel.js` what is chosen, `desk_night.js` what waits for a decision, `desk_time.js` the days. `system.css` dresses every
-older screen in the family theme; their own sheets are in `@layer system` and only place things.

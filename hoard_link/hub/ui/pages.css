@@ -77,3 +77,19 @@
 .pg-bar { display: block; height: 6px; border-radius: 999px; overflow: hidden; background: linear-gradient(var(--accent), var(--accent)) 0 / calc(var(--v, 0) * 100%) 100% no-repeat var(--hoard-elevated); }
 .pg-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
 .pg-menu hr { width: 100%; height: 1px; margin: 4px 0; border: 0; background: var(--line); }
+.pg-days { display: flex; gap: 2px; margin-bottom: 14px; padding: 4px; border: 1px solid var(--hub-card-line); border-radius: var(--hub-card-radius); background: var(--card); overflow-x: auto; scrollbar-width: thin; }
+.pg-days > button { flex: 1 0 44px; display: grid; justify-items: center; align-content: center; gap: 1px; min-width: 0; height: auto; min-height: 52px; padding: 4px 2px; border-color: transparent; }
+.pg-days > button:is(:first-child, :last-child) { flex: 0 0 34px; }
+.pg-days small { color: var(--muted); font-size: 11px; }
+.pg-days b { font-weight: 600; }
+.pg-days > button[aria-pressed="true"] { background: var(--hoard-accent-soft); color: var(--accent); }
+.pg-day-line { width: 22px; height: 3px; border-radius: 2px; background: linear-gradient(90deg, var(--accent), var(--accent)) center / calc(var(--v, 0) * 100%) 100% no-repeat var(--line); }
+.pg-lines > li.pg-kind { padding-bottom: 0; }
+.pg-lines > li.pg-kind + li { border-top: 0; padding-top: 4px; }
+.pg-card > button { justify-self: start; }
+.sm-body + .pg-section { margin-top: 24px; }
+.pg-tips:not(:empty) { margin-bottom: 10px; }
+body.pg-dropping::after { content: ""; position: fixed; inset: 0; z-index: 45; pointer-events: none; box-shadow: inset 0 0 0 2px var(--accent); }
+button.pg-away.ghost.small, button.pg-away.ghost.small:hover { box-shadow: var(--hoard-shadow); position: fixed; z-index: 44; left: 12px; bottom: 12px; max-width: calc(100vw - 96px); height: auto; min-height: 36px; padding: 6px 12px; background: var(--card); border-color: var(--line); color: var(--text); text-align: start; white-space: normal; }
+.pg-dialog.pg-wide { width: min(1100px, calc(100vw - 24px)); }
+.pg-compare { height: min(68dvh, 640px); min-width: 0; border: 1px solid var(--line); border-radius: var(--hub-card-radius); overflow: hidden; }

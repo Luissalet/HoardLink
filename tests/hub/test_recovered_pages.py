@@ -3,7 +3,7 @@ import pytest
 
 from ._hub_fakes import make_hub, serve, ui_url
 
-TABS = "app_orders summaries capture changes search shortcuts can modes taste prose map faults model app_host yesterday screens".split()
+TABS = "app_orders summaries desk capture changes search shortcuts can modes taste prose map faults model app_host yesterday screens".split()
 
 
 def test_every_page_opens_and_fits_a_phone(tmp_path):
@@ -36,9 +36,17 @@ def test_every_page_opens_and_fits_a_phone(tmp_path):
             page.get_by_label("Qué y cuándo").wait_for()
             page.wait_for_timeout(500)
             assert page.get_by_label("Qué y cuándo").count() == 1 and page.evaluate(fits)
-            for old, new in (("#map", "#hub/map"), ("#mesa", "#hub/home"), ("#agenda", "#hub/today")):
+            for old, new in (("#map", "#hub/map"), ("#mesa", "#hub/desk"), ("#agenda", "#hub/today")):
                 page.evaluate("old => { location.hash = old; }", old)
                 page.wait_for_function("new_ => location.hash === new_", arg=new)
+            page.evaluate("location.hash = '#hub/home'")
+            page.keyboard.press("Control+Alt+g")
+            page.locator("dialog[open]").get_by_label("Un texto o un enlace").fill("Comprar tornillos inventados")
+            page.locator("dialog[open]").get_by_role("button", name="Capturar").click()
+            page.locator(".toast", has_text="Capturado").wait_for()
+            page.keyboard.press("Control+k")
+            page.locator(".hub-palette-input").fill("modo escribir")
+            page.locator(".hub-palette-list [role=option]", has_text="Poner el modo Escribir").wait_for()
             assert errors == []
             browser.close()
     finally:

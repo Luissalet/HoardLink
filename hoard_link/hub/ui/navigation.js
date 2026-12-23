@@ -34,11 +34,12 @@
     {id: 'orders', label: ['Órdenes', 'Orders'], defaultView: 'orders', facets: ['orders', 'app_orders'], description: ['Lo que has encargado, su plan y sus piezas; arriba, lo que espera tu decisión.', 'What you ordered, its plan and its pieces; on top, what waits for your decision.']},
     {id: 'projects', label: ['Proyectos', 'Projects'], description: ['Cada proyecto tiene su propia ágora, sus tareas y sus conversaciones.', 'Each project has its own Agora, tasks and conversations.']},
     {id: 'apps', label: ['Aplicaciones', 'Applications'], description: ['Abre una aplicación o gestiona sus grupos de arranque.', 'Open an app or manage startup groups.']},
-    {id: 'communication', label: ['Bandeja', 'Inbox'], defaultView: 'notify', facets: ['notify', 'summaries', 'mailgate', 'chats', 'today', 'capture', 'changes', 'refs', 'search'], description: ['Avisos, correo, chats y enlaces de la familia.', 'Family notifications, mail, chats and links.']},
+    {id: 'communication', label: ['Bandeja', 'Inbox'], defaultView: 'notify', facets: ['notify', 'summaries', 'mailgate', 'chats', 'today', 'desk', 'capture', 'changes', 'refs', 'search'], description: ['Avisos, correo, chats y enlaces de la familia.', 'Family notifications, mail, chats and links.']},
     {id: 'automation', label: ['Automatización', 'Automation'], facets: ['jobs', 'rules', 'shortcuts', 'can', 'modes', 'work', 'flows', 'taste', 'prose', 'purchases'], description: ['Trabajos, reglas, tareas programadas y compras.', 'Work, rules, scheduled jobs and purchases.']},
     {id: 'system', label: ['Sistema', 'System'], defaultView: 'resources', facets: ['resources', 'services', 'knowledge_status', 'capabilities', 'skills', 'agent_sessions', 'repos', 'compiled_ui', 'integration', 'events', 'trace_graph', 'map', 'faults', 'model', 'app_host', 'backups', 'yesterday', 'audit', 'web', 'screens'], description: ['Recursos, servidores y mantenimiento del entorno compartido.', 'Resources, servers and shared environment maintenance.']},
   ];
   const descriptions = {
+    desk: ['Las cosas de tus apps, por proyecto o por día, y cómo estaban otro día.', 'The things of your apps, by project or by day, and how they were another day.'],
     notify: ['Avisos de tus aplicaciones, con filtros de estado y esfera.', 'Notifications from your apps, filtered by state and sphere.'],
     mailgate: ['Consulta el correo guardado y abre cada mensaje para leerlo.', 'Browse stored mail and open each message to read it.'],
     chats: ['Conversaciones de tus fuentes conectadas, con búsqueda y filtros.', 'Conversations from your connected sources, with search and filters.'],
@@ -462,6 +463,7 @@
     void personSettings(section);
     for(const [title,desc,href] of [[tr('Retomar un proyecto','Resume a project'),tr('Entra en Proyectos. Cada uno tiene su resumen y su propia ágora.','Open Projects. Each has an overview and its own Agora.'),'#hub/projects'],[tr('Encontrar una herramienta','Find a tool'),tr('Busca lo que quieres hacer, por ejemplo recetas, escribir una novela o analizar datos.','Search what you want to do, such as recipes, write a novel or analyze data.'),'#hub/apps'],[tr('Conexiones y modelos','Connections and models'),tr('Consulta qué servicios responden. Las aplicaciones paradas se inician cuando tú lo eliges.','Check which services respond. Stopped applications start when you choose.'),'#hub/system'],[tr('Avisos y notificaciones','Alerts and notifications'),tr('En Bandeja puedes consultar los avisos y configurar cómo recibirlos.','Inbox lets you read alerts and configure delivery.'),'#hub/notify'],[tr('Agenda, calendario y resúmenes','Agenda, calendar and digests'),tr('Consulta fechas, suscripción al calendario y opciones de resumen.','View dates, calendar subscription and digest options.'),'#hub/today']])rowLink(section,title,desc,href);
     section.append(node('p','hub-empty',tr('Ctrl + K abre la búsqueda. El selector Personal de la cabecera cambia la esfera; ES / EN cambia el idioma.','Ctrl + K opens search. The Personal selector changes sphere; ES / EN changes language.')));
+    import('/ui/outside_settings.js').then(page => { if (route === 'help' && section.isConnected) page.mount(section); });
   }
   function show(next) {
     if(next==='home' && route!=='home'){homeData=null;homeError=false;if(homeLoading){homeEpoch++;homeLoading=false;}}
@@ -527,7 +529,7 @@
   }
   function fromLocation() {
     // Addresses that the notices, the tools and the shell give for a page that has another one here.
-    const moved = {'#map': '#hub/map', '#mesa': '#hub/home', '#agenda': '#hub/today', '#capture': '#hub/capture'}[location.hash.split('?')[0]]
+    const moved = {'#map': '#hub/map', '#mesa': '#hub/desk', '#agenda': '#hub/today', '#capture': '#hub/capture'}[location.hash.split('?')[0]]
       || (/^#hub\/apps\?versions?=/.test(location.hash) ? '#hub/yesterday?' + location.hash.split('?')[1].replace(/^version=/, 'app=') : '');
     if (moved) history.replaceState(null, '', moved);
     const match = /^#hub\/([a-z_]+)(?:\?.*)?$/.exec(location.hash);   // #hub/search?q=… keeps its own state
