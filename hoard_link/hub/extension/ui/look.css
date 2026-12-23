@@ -1,13 +1,25 @@
-/* The look of the extension's own pages: the colours, the letter and the parts of the Hub (style.css and design-system.css).
-   The colours of the dark one come from common/theme.css, the shared theme; the light ones are those of the Hub's own light
-   theme (tests/hub/test_browser_extension.py compares them) and go with data-theme="light" on <html>. The windows of the
-   gestures take all this from here by themselves. */
+/* The look of the pages that are not inside the Hub's own (a shortcut on the phone, Blender, the map on a screen, the browser
+   extension): the Hub's parts (style.css and design-system.css) on the colours of hoard-theme.css, which loads before. The
+   light ones are those of the Hub's own light theme (tests/hub/test_browser_extension.py compares them) and go with
+   data-theme="light" on <html>. scripts/sync_extension.py takes it to the extension; the windows of the gestures take the
+   look from the page by themselves. */
 :root {
   color-scheme: dark;
   --green: #5bbf86;
   --amber: #e2b24c;
   --red: #e07a6e;
   --blue: #7fa6d9;
+  --text: var(--hoard-text);                 /* the names the Hub's own sheets use */
+  --muted: var(--hoard-text-muted);
+  --line: var(--hoard-border);
+  --accent: var(--hoard-accent);
+  --card: var(--hoard-surface);
+  --card-2: var(--hoard-elevated);
+  --hub-fs-1: 12px;
+  --hub-fs-2: 14px;
+  --hub-fs-3: 16px;
+  --hub-fs-4: 20px;
+  --hub-fs-5: 25px;
   scrollbar-color: var(--hoard-border-hover) transparent;
 }
 html[data-theme="light"] {

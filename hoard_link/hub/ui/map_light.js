@@ -5,7 +5,7 @@
 const HEAD = '#version 300 es\nprecision highp float;\n';
 const NOISE = 'float noise(vec2 p){vec3 q=fract(vec3(p.xyx)*.1031);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}\n';
 const WALL_V = HEAD + 'in vec2 q;void main(){gl_Position=vec4(q*2.-1.,0.,1.);}';
-const WALL_F = HEAD + NOISE + 'uniform vec2 res;uniform float day;out vec4 o;void main(){vec2 u=gl_FragCoord.xy/res;float v=smoothstep(1.15,.2,distance(u,vec2(.5,.62)));vec3 c=mix(vec3(.066,.066,.063)+v*.012,vec3(.800,.803,.795)+v*.015,day);c+=(noise(gl_FragCoord.xy)-.5)*.010;o=vec4(c,1.);}';
+const WALL_F = HEAD + NOISE + 'uniform vec2 res;uniform float day;out vec4 o;void main(){vec2 u=gl_FragCoord.xy/res;float v=smoothstep(1.15,.2,distance(u,vec2(.5,.62)));vec3 c=mix(vec3(.086,.078,.063)+v*.012,vec3(.945,.930,.898)+v*.015,day);c+=(noise(gl_FragCoord.xy)-.5)*.010;o=vec4(c,1.);}';
 const PANE_V = HEAD + 'in vec2 q;in vec4 r;in vec4 s;in vec2 t;uniform vec2 res;out vec2 p;flat out vec2 z;out vec2 g;flat out vec4 a;flat out vec2 b;void main(){vec2 at=r.xy+q*r.zw;gl_Position=vec4(at.x/res.x*2.-1.,1.-at.y/res.y*2.,0.,1.);p=q*r.zw;z=r.zw;g=at;a=s;b=t;}';
 const PANE_F = HEAD + NOISE + `in vec2 p;flat in vec2 z;in vec2 g;flat in vec4 a;flat in vec2 b;uniform vec2 res;uniform float day,dpr,look;out vec4 o;
 float band(float u,float c,float w){float k=(u-c)/w;return exp(-k*k);}
@@ -15,7 +15,7 @@ void main(){
   float on=a.x,lum=a.y,red=a.z,m=max(z.x,z.y);
   vec2 e=min(p,z-p);float corner=length(max(vec2(2.*dpr)-e,0.));float cover=1.-smoothstep(1.6*dpr,2.4*dpr,corner);
   float grain=noise(floor(gl_FragCoord.xy))-.5;
-  vec3 off=mix(vec3(.098,.098,.095),vec3(.838,.841,.833),day),lit=mix(vec3(.129,.129,.126),vec3(.900,.903,.895),day);
+  vec3 off=mix(vec3(.110,.102,.078),vec3(.949,.933,.898),day),lit=mix(vec3(.150,.141,.112),vec3(1.,.992,.973),day);
   vec3 c=mix(off,lit,on);
   float sky=street(g+vec2(b.x*.085*res.x+look*res.x*.02*(1.+b.x),b.x*40.*dpr))*(1.-.55*p.y/z.y);
   c+=sky*mix(.012,.050,on)*(1.-.7*min(lum,1.))*mix(1.,1.6,day);

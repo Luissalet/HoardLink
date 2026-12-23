@@ -1,9 +1,17 @@
 /* The living map. The windows are HTML placed by map_house.js; the glass and the light are painted behind by map_light.js.
-   Without WebGL (.sin-gl) each window paints its own plain light. Loads after hoard-theme.css. */
+   Without WebGL (.sin-gl) each window paints its own plain light. Loads after hoard-theme.css
+   and look.css; the names it uses for the Hub's colours are given here. */
+.mapa{--hoard-tinta:var(--hoard-text);--hoard-tinta-2:var(--hoard-text-muted);--hoard-tinta-3:var(--hoard-text-dim);--hoard-acento:var(--hoard-accent);--hoard-acento-tinta:var(--hoard-accent);--hoard-alza:var(--hoard-elevated);--hoard-base:var(--hoard-surface);--hoard-canto:var(--hoard-deep);
+  --hoard-tecla-alta:var(--hoard-border-hover);--hoard-filo-vivo:var(--hoard-border-hover);--hoard-linea-suave:var(--hoard-border);--hoard-papel-2:var(--hoard-elevated);--hoard-peligro-tinta:var(--red);--hoard-sans:var(--hoard-font-sans);--hoard-r2:8px;--hoard-r3:10px;
+  --hoard-f0:12px;--hoard-f1:12.5px;--hoard-f2:14px;--hoard-f3:16px;--hoard-t2:150ms;--hoard-t3:200ms;--hoard-curva:cubic-bezier(.2,.8,.2,1)}
+.mapa .h-btn-0{border-color:transparent;color:var(--hoard-text-muted)}.mapa .h-btn-1{border-color:transparent;background:var(--hoard-accent);color:var(--hoard-accent-ink);font-weight:600}.mapa .h-btn-s{min-height:26px;padding:2px 9px;font-size:12px}.mapa .h-btn-i{width:32px;min-height:32px;padding:0}
+.mapa .h-campo{border:1px solid var(--hoard-border);border-radius:8px;padding:0 9px;background:var(--hoard-sunken);color:var(--hoard-text);font:inherit}.mapa .h-ins{display:inline-flex;align-items:center;border:1px solid var(--hoard-border);border-radius:999px;font-size:12px;font-weight:400}.mapa .h-ins-on{border-color:var(--hoard-accent-line);color:var(--hoard-accent)}
+.mapa .h-seg{display:inline-flex;border:1px solid var(--hoard-border);border-radius:8px;overflow:hidden}.mapa .h-seg button{min-height:0;border:0;border-radius:0;padding:0 10px;color:var(--hoard-text-muted)}.mapa .h-seg button[aria-pressed=true]{background:var(--hoard-accent-soft);color:var(--hoard-accent)}
+.mapa .h-prog{height:6px;border-radius:3px;overflow:hidden;background:var(--hoard-sunken)}.mapa .h-prog::before{content:'';display:block;height:100%;width:calc(100%*var(--v,0));background:var(--hoard-accent)}.mapa .h-prog.h-neutro::before{background:var(--hoard-text-dim)}.mapa .h-suelto{border:1px solid var(--hoard-border-hover);background:var(--hoard-elevated);box-shadow:var(--hoard-shadow)}
 :where(.mapa) :where(button,canvas,h1,h2,h3,p,a,b,i,small,span,time,ul,li,table,td,header,main,aside,section,article,div){margin:0;min-width:0;min-height:0;letter-spacing:normal;text-transform:none}
 :where(.mapa) :where(button,h1,h2,h3,a,small,td,time){font:inherit;line-height:inherit;color:inherit}
-.mapa{position:fixed;inset:0;overflow:hidden;background:#111110;color:var(--hoard-tinta);display:grid;grid-template:"cab cab" 40px "casa lado" minmax(0,1fr) "horas horas" auto/minmax(0,1fr) auto;user-select:none;--sombra:0 1px 2px rgba(0,0,0,.55)}
-[data-theme=light] .mapa{background:#cecfcd;--sombra:none}
+.mapa{position:fixed;inset:0;overflow:hidden;background:var(--hoard-sunken);color:var(--hoard-tinta);display:grid;grid-template:"cab cab" 40px "casa lado" minmax(0,1fr) "horas horas" auto/minmax(0,1fr) auto;user-select:none;--sombra:0 1px 2px rgba(0,0,0,.55)}
+[data-theme=light] .mapa{--sombra:none}
 .mapa.dentro{position:absolute}
 .mapa>canvas{position:absolute;inset:0;width:100%;height:100%;z-index:0;pointer-events:none}
 .mapa>*:not(canvas){position:relative;z-index:1}
@@ -28,8 +36,7 @@
 .v-t b .h-ins{height:16px;padding:0 5px;margin-left:auto}
 .v-t .q,.v-t .q2{font-size:var(--hoard-f1);line-height:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .v-t .q2{color:inherit;font-size:var(--hoard-f0)}
-.v[data-e=off]{color:#8b8a86}.v[data-e=off] .v-t b{color:#8b8a86;font-weight:400}
-[data-theme=light] .v[data-e=off],[data-theme=light] .v[data-e=off] .v-t b{color:#50514f}
+.v[data-e=off],.v[data-e=off] .v-t b{color:var(--hoard-text-dim);font-weight:400}
 .v.mala,.v.mala .v-t b{color:#e6dcd8}[data-theme=light] .v.mala,[data-theme=light] .v.mala .v-t b{color:#3a2a27}.v.mala .mal{color:#ffc2b6}[data-theme=light] .v.mala .mal{color:#7c1a10}
 .v.luz{color:#f0ece2}.v.luz .v-t b{color:#fff;font-weight:600}
 [data-theme=light] .v.luz{color:#33332f}[data-theme=light] .v.luz .v-t b{color:#111}
@@ -115,9 +122,9 @@
 .mapa.horario .m-casa,.mapa.horario .m-lado{visibility:hidden;opacity:0;pointer-events:none}.mapa.horario .m-horas{z-index:3}
 
 /* Plain light, without WebGL. */
-.sin-gl .v{background:radial-gradient(120% 130% at 34% 104%,rgba(255,221,168,calc(.44*var(--l,0))),transparent 72%),#212120;box-shadow:inset 0 1px 0 rgba(255,255,255,.08);transition:background-color .3s}
-.sin-gl .v[data-e=off]{background-color:#191918}
-[data-theme=light] .sin-gl .v,[data-theme=light].sin-gl .v{background:radial-gradient(120% 130% at 34% 104%,rgba(255,246,224,var(--l,0)),transparent 78%),#e6e7e5}[data-theme=light] .sin-gl .v[data-e=off]{background-color:#d6d7d5}
+.sin-gl .v{background:radial-gradient(120% 130% at 34% 104%,rgba(255,221,168,calc(.44*var(--l,0))),transparent 72%),var(--hoard-surface);box-shadow:inset 0 1px 0 rgba(255,255,255,.08);transition:background-color .3s}
+.sin-gl .v[data-e=off]{background-color:var(--hoard-deep)}
+[data-theme=light] .sin-gl .v,[data-theme=light].sin-gl .v{background:radial-gradient(120% 130% at 34% 104%,rgba(255,246,224,var(--l,0)),transparent 78%),var(--hoard-surface)}
 
 /* A screen that stays on, read from afar. */
 .mapa.lejos{cursor:none;grid-template-rows:auto minmax(0,1fr) auto;--hoard-f0:max(15.5px,1.45vh);--hoard-f1:max(16.5px,1.55vh);--hoard-f2:max(18.5px,1.74vh);--hoard-f3:max(21px,2vh)}.mapa.lejos .m-cab{min-height:64px;padding:0 20px}.mapa.lejos .m-cab .casa-a,.mapa.lejos .m-cab h1{display:none}

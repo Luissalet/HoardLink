@@ -12,7 +12,7 @@ from typing import Any, Mapping, Optional, Sequence
 
 PALETTE = ("#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2", "#ec4647")
 INK, SOFT, HAIR, PAPER = "#191919", "#666666", "#dcdcd8", "#ffffff"
-FONT = "Radio Canada, Segoe UI, Helvetica, Arial, sans-serif"
+FONT = "Source Sans 3, Segoe UI, Helvetica, Arial, sans-serif"
 WIDE, HIGH = 720, 400
 MAX_POINTS = {"bars": 40, "pie": 6, "line": 400, "area": 400}
 

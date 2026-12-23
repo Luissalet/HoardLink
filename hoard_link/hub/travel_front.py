@@ -507,9 +507,10 @@ class Front:
 SESSION = (b"<script>(send=>{window.hoardHubSession={requestTicket:()=>send('/api/ui/ticket',{method:'POST'}).then(r=>r.json())"
            b".then(r=>r.ticket||''),onRefresh(){}};window.hoardAway=true})(window.fetch.bind(window))</script>")
 PAGE = """<!doctype html><html lang="{lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="theme-color" content="#212120">{again}<title>{title}</title><style>body{{margin:0;padding:24px;background:#212120;color:#ecebe8;
-font:400 15px/22px "Radio Canada",system-ui,sans-serif}}h1{{font-size:17px;font-weight:600;margin:0 0 6px}}p{{margin:0 0 14px;color:#c2c1bd}}
-button{{height:40px;padding:0 14px;border:0;border-radius:5px;background:#3a3a39;color:inherit;font:inherit;font-weight:500}}</style></head>
+<meta name="theme-color" content="#1c1a14">{again}<title>{title}</title><style>body{{margin:0;padding:24px;background:#1c1a14;color:#ece9e1;
+font:400 16px/1.5 "Source Sans 3",system-ui,sans-serif}}h1{{font-size:20px;line-height:1.25;font-weight:650;margin:0 0 6px}}p{{margin:0 0 14px;color:#bebbb4}}
+button{{height:44px;padding:0 16px;border:0;border-radius:8px;background:#e2b24c;color:#1b1813;font:inherit;font-weight:600}}
+@media (prefers-color-scheme:light){{body{{background:#f6f3ec;color:#24211a}}p{{color:#595346}}button{{background:#8c600c;color:#fffdf8}}}}</style></head>
 <body><h1>{title}</h1><p>{text}</p>{button}</body></html>"""
 
 

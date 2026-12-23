@@ -5,15 +5,16 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Hoard Hub</title>
 <link rel="icon" href="/ui/hub-icon-128.png" type="image/png">
-<meta name="theme-color" content="#212120">
+<meta name="theme-color" content="#1c1a14">
 <script src="/ui/browser-session.js"></script>
 <script>try{const d=document.documentElement;d.lang=(localStorage.getItem('hub.lang')||navigator.language||'es').startsWith('es')?'es':'en';if(localStorage.getItem('hub.theme')==='light')d.dataset.theme='light';}catch(e){}</script>
 <link rel="stylesheet" href="/ui/hoard-theme.css">
+<link rel="stylesheet" href="/ui/look.css">
 <link rel="stylesheet" href="/ui/travel.css">
 <link rel="stylesheet" href="/ui/browser-session.css">
 </head>
-<body class="h vj-pagina">
-<header class="h-barra"><b>Hoard Hub</b></header>
+<body class="vj-pagina">
+<header><b>Hoard Hub</b></header>
 <main id="vj"></main>
 <script src="/ui/travel.js"></script>
 <script>HubTravel.mount(document.getElementById('vj'),{standIn:true});HubTravel.load();</script>

@@ -23,7 +23,7 @@
 .pt-ventana small { color: #acaba7; }
 .pt-libre { position: absolute; inset: 0 0 20px; display: grid; place-content: center; color: #8f8e8a; font-size: 12px; }
 .pt-nombre { position: absolute; left: 0; right: 0; bottom: 0; height: 20px; padding: 0 7px; display: flex; gap: 8px; align-items: center; background: #1c1c1b; font-size: 11.5px; line-height: 20px; }
-.pt-nombre b { font-weight: 500; color: #ecebe8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pt-nombre b { font-weight: 500; color: #ece9e1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pt-nombre span { margin-left: auto; white-space: nowrap; }
 .pt-hueco { position: absolute; background: rgba(236, 184, 79, .22); box-shadow: inset 0 0 0 1px var(--accent); pointer-events: none; z-index: 3; }
 

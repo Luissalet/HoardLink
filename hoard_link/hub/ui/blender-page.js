@@ -12,7 +12,7 @@
     node.append(...inside.filter((x) => x !== null && x !== undefined && x !== false));
     return node;
   };
-  const button = (text, run, kind = '') => el('button', { type: 'button', className: `h-btn ${kind}`.trim(), textContent: text, onclick: run });
+  const button = (text, run, kind = '') => el('button', { type: 'button', className: `small ${kind}`.trim(), textContent: text, onclick: run });
   const short = (name) => String(name || '').replace(/'s Hoard$| Hoard$/, '');
   const file = (path) => (path ? path.split(/[\\/]/).pop() : tr('Sin guardar', 'Not saved'));
   const when = (ts) => new Intl.DateTimeFormat(es ? 'es' : 'en', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(new Date(ts * 1000));
@@ -59,12 +59,12 @@
   });
 
   const STATES = {
-    ready: [tr('Puesta', 'In place'), 'h-ins-ok'], missing: [tr('Sin poner', 'Not there'), ''], outdated: [tr('Hay otra más nueva', 'There is a newer one'), 'h-ins-on'],
-    too_old: [tr('Hace falta la 3.6 o posterior', '3.6 or later is needed'), ''], installing: [tr('Instalando', 'Installing'), 'h-ins-on'], removing: [tr('Quitando', 'Removing'), 'h-ins-on'],
+    ready: [tr('Puesta', 'In place'), 'ok'], missing: [tr('Sin poner', 'Not there'), ''], outdated: [tr('Hay otra más nueva', 'There is a newer one'), 'on'],
+    too_old: [tr('Hace falta la 3.6 o posterior', '3.6 or later is needed'), ''], installing: [tr('Instalando', 'Installing'), 'on'], removing: [tr('Quitando', 'Removing'), 'on'],
   };
 
   function versions(rows) {
-    if (!rows.length) return el('div', { className: 'h-vacio' }, el('b', { textContent: tr('No hay ningún Blender instalado', 'No Blender is installed') }));
+    if (!rows.length) return el('div', { className: 'none' }, el('b', { textContent: tr('No hay ningún Blender instalado', 'No Blender is installed') }));
     const body = el('tbody');
     for (const row of rows) {
       const [text, kind] = STATES[row.state] || [row.state, ''];
@@ -72,20 +72,20 @@
       if (row.state === 'missing') does.append(button(tr('Poner', 'Put'), () => install([row.version])));
       if (row.state === 'outdated') does.append(button(tr('Actualizar', 'Update'), () => install([row.version])));
       if (row.addon) {
-        does.append(' ', button(tr('Quitar', 'Remove'), () => act(tr('Quitando', 'Removing'), '/api/blender/uninstall', { versions: [row.version] }, () => tr('Quitada', 'Removed')), 'h-btn-0'));
+        does.append(' ', button(tr('Quitar', 'Remove'), () => act(tr('Quitando', 'Removing'), '/api/blender/uninstall', { versions: [row.version] }, () => tr('Quitada', 'Removed')), 'plain'));
       }
-      body.append(el('tr', {}, el('td', { textContent: row.version }), el('td', {}, el('span', { className: `h-ins ${kind}`, textContent: text })),
+      body.append(el('tr', {}, el('td', { textContent: row.version }), el('td', {}, el('span', { className: `chip ${kind}`, textContent: text })),
         el('td', { className: 'path', textContent: row.path }), does));
     }
-    return el('table', { className: 'h-tabla' }, el('thead', {}, el('tr', {}, el('th', { textContent: 'Blender' }), el('th', { textContent: 'Mesa' }), el('th', { className: 'path', textContent: tr('Dónde', 'Where') }), el('th'))), body);
+    return el('table', { className: 'list' }, el('thead', {}, el('tr', {}, el('th', { textContent: 'Blender' }), el('th', { textContent: 'Mesa' }), el('th', { className: 'path', textContent: tr('Dónde', 'Where') }), el('th'))), body);
   }
 
   const does = (w, what, more) => act('', '/api/blender/do', { do: what, session: w.session, ...more });
 
   function pieces(w) {
     return w.pieces.map((p) => el('div', { className: 'line' }, el('span', { className: 'grow', textContent: p.title, 'data-hoard-thing': p.uri, tabIndex: 0 }),
-      p.edited && el('span', { className: 'h-ins h-ins-on', textContent: tr('Tocada en Blender', 'Edited in Blender') }),
-      p.edited && button(tr('Devolver', 'Return'), () => does(w, 'back', { uri: p.uri }), 'h-btn-s')));
+      p.edited && el('span', { className: 'chip on', textContent: tr('Tocada en Blender', 'Edited in Blender') }),
+      p.edited && button(tr('Devolver', 'Return'), () => does(w, 'back', { uri: p.uri }))));
   }
 
   const WORDS = { mesh: tr('forma', 'shape'), place: tr('sitio', 'place'), modifiers: tr('modificadores', 'modifiers'), materials: 'material' };
@@ -95,14 +95,14 @@
     return w.branches.map((b) => {
       const waiting = b.changes.filter((c) => c.status === 'pending');
       const box = el('div', {}, el('div', { className: 'line' }, el('span', { className: 'grow', textContent: b.request }),
-        b.state === 'working' ? el('span', { className: 'h-ins h-ins-on', textContent: tr('Trabajando', 'Working') })
-          : b.state === 'ready' && button(tr('Conservar todo', 'Keep all'), () => does(w, 'branch_keep', { branch: b.id }), 'h-btn-s'),
-        button(b.state === 'working' ? tr('Parar', 'Stop') : tr('Descartar todo', 'Discard all'), () => does(w, 'branch_discard', { branch: b.id }), 'h-btn-0 h-btn-s')));
+        b.state === 'working' ? el('span', { className: 'chip on', textContent: tr('Trabajando', 'Working') })
+          : b.state === 'ready' && button(tr('Conservar todo', 'Keep all'), () => does(w, 'branch_keep', { branch: b.id })),
+        button(b.state === 'working' ? tr('Parar', 'Stop') : tr('Descartar todo', 'Discard all'), () => does(w, 'branch_discard', { branch: b.id }), 'plain')));
       if (b.state === 'ready') {
         for (const c of waiting) {
           box.append(el('div', { className: 'line sub' }, el('span', { className: 'grow', textContent: change(c) }),
-            button(tr('Conservar', 'Keep'), () => does(w, 'branch_keep', { branch: b.id, changes: [c.n] }), 'h-btn-s'),
-            button(tr('Descartar', 'Discard'), () => does(w, 'branch_discard', { branch: b.id, changes: [c.n] }), 'h-btn-0 h-btn-s')));
+            button(tr('Conservar', 'Keep'), () => does(w, 'branch_keep', { branch: b.id, changes: [c.n] })),
+            button(tr('Descartar', 'Discard'), () => does(w, 'branch_discard', { branch: b.id, changes: [c.n] }), 'plain')));
         }
       }
       return box;
@@ -111,7 +111,7 @@
 
   function windows(rows, any) {
     if (!rows.length) {
-      return el('div', { className: 'h-vacio' }, el('b', { textContent: any ? tr('Ningún Blender abierto con la Mesa puesta', 'No Blender with the Mesa is open') : tr('La Mesa aún no está en ningún Blender', 'The Mesa is in no Blender yet') }));
+      return el('div', { className: 'none' }, el('b', { textContent: any ? tr('Ningún Blender abierto con la Mesa puesta', 'No Blender with the Mesa is open') : tr('La Mesa aún no está en ningún Blender', 'The Mesa is in no Blender yet') }));
     }
     return el('div', {}, ...rows.map((w) => {
       const data = el('dl');
@@ -132,7 +132,7 @@
       return el('div', { className: 'back' }, picture(r.before_picture, tr('Antes', 'Before')), picture(r.after_picture, tr('Después', 'After')),
         el('div', { 'data-hoard-thing': r.uri, tabIndex: 0 }, el('b', { textContent: r.title }), el('small', { textContent: `${HOW[r.how]} ${short(r.app_name)}` }),
           el('small', { textContent: [size, when(r.ts)].filter(Boolean).join(', ') }), r.changed_there && el('small', { textContent: tr('Allí también había cambiado', 'It had changed there too') })),
-        r.result?.open ? el('a', { className: 'h-btn', href: r.result.open, target: '_blank', rel: 'noopener', textContent: tr('Abrir', 'Open') }) : el('span'));
+        r.result?.open ? el('a', { className: 'open', href: r.result.open, target: '_blank', rel: 'noopener', textContent: tr('Abrir', 'Open') }) : el('span'));
     });
   }
 

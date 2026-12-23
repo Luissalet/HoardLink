@@ -1,16 +1,16 @@
 <!doctype html>
 <!-- The window of a desktop app on the phone (travel_screen.py): pictures in, touches and text out. -->
 <html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,interactive-widget=resizes-content">
-<meta name="theme-color" content="#212120"><title>{{NAME}}</title><style>
-html,body{margin:0;height:100%;overflow:hidden;background:#212120;color:#ecebe8;font:400 15px/22px "Radio Canada",system-ui,sans-serif;overscroll-behavior:none;touch-action:none;-webkit-user-select:none;user-select:none}
+<meta name="theme-color" content="#1c1a14"><title>{{NAME}}</title><style>
+html,body{margin:0;height:100%;overflow:hidden;background:#1c1a14;color:#ece9e1;font:400 15px/22px "Source Sans 3",system-ui,sans-serif;overscroll-behavior:none;touch-action:none;-webkit-user-select:none;user-select:none}
 canvas{position:fixed;left:0;top:0;display:block;touch-action:none}
 textarea{position:fixed;left:0;top:0;width:2px;height:20px;padding:0;border:0;opacity:.01;font-size:16px;resize:none;color:transparent;background:none;outline:none;caret-color:transparent}
-#note{position:fixed;left:50%;top:40%;translate:-50% -50%;box-sizing:border-box;width:max-content;max-width:calc(100% - 32px);padding:8px 14px;border-radius:6px;background:#2b2b29;color:#ecebe8;box-shadow:0 0 0 1px #3f3f3c;overflow-wrap:anywhere}
-#copy{position:fixed;right:12px;bottom:12px;height:44px;padding:0 16px;border:0;border-radius:6px;background:#3a3a39;color:#ecebe8;font:500 15px/20px inherit;box-shadow:0 1px 6px #0006,0 0 0 1px #4a4a47}
+#note{position:fixed;left:50%;top:40%;translate:-50% -50%;box-sizing:border-box;width:max-content;max-width:calc(100% - 32px);padding:8px 14px;border-radius:6px;background:#24221b;color:#ece9e1;box-shadow:0 0 0 1px #433e35;overflow-wrap:anywhere}
+#copy{position:fixed;right:12px;bottom:12px;height:44px;padding:0 16px;border:0;border-radius:6px;background:#2f2c25;color:#ece9e1;font:500 15px/20px inherit;box-shadow:0 1px 6px #0006,0 0 0 1px #6a6458}
 #list{position:fixed;inset:0;display:flex;align-items:flex-end;background:#0008}
-#list div{box-sizing:border-box;width:100%;max-width:520px;max-height:70%;margin:0 auto;overflow:auto;overscroll-behavior:contain;touch-action:pan-y;padding:6px 0;background:#2b2b29;border-radius:10px 10px 0 0}
-#list button{display:block;width:100%;min-height:46px;padding:8px 18px;border:0;background:none;color:#ecebe8;font:inherit;text-align:left}
-#list button[aria-current]{background:#3f3f3c;font-weight:600}#list button:disabled{color:#8c8b86}
+#list div{box-sizing:border-box;width:100%;max-width:520px;max-height:70%;margin:0 auto;overflow:auto;overscroll-behavior:contain;touch-action:pan-y;padding:6px 0;background:#24221b;border-radius:10px 10px 0 0}
+#list button{display:block;width:100%;min-height:46px;padding:8px 18px;border:0;background:none;color:#ece9e1;font:inherit;text-align:left}
+#list button[aria-current]{background:#433e35;font-weight:600}#list button:disabled{color:#a6a39b}
 [hidden]{display:none!important}
 </style></head><body><canvas id="view"></canvas><textarea id="keys" autocapitalize="sentences" autocomplete="off" spellcheck="true" aria-label="{{NAME}}"></textarea>
 <div id="note" role="status"></div><button id="copy" type="button" hidden></button><div id="list" hidden><div role="listbox"></div></div>

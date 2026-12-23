@@ -37,6 +37,22 @@ def test_its_pages_wear_the_colours_of_the_hub():
         assert not re.search(r"#[0-9a-f]{3,8}\b", css, re.I), "a colour of its own"
 
 
+def test_the_pages_outside_the_hub_have_its_colours_and_its_letter():
+    """A shortcut on the phone, Blender, the map on a screen, the stand-in and the yearbook: with the shared sheet and no colour of another look."""
+    ui = ext.FOLDER.parent / "ui"
+    for page in ("shortcut_page", "blender", "map", "travel_away"):
+        html = (ui / f"{page}.html").read_text(encoding="utf-8")
+        assert 0 < html.index("/ui/hoard-theme.css") < html.index("/ui/look.css"), page
+    known = set(re.findall(r"(--[a-z0-9-]+)\s*:", "".join(p.read_text(encoding="utf-8") for p in (ui.parent.parent / "ui" / "hoard-theme.css", ui / "look.css"))))
+    for name in ("blender.css", "map.css", "shortcut_page.html"):
+        text = (ui / name).read_text(encoding="utf-8")
+        assert set(re.findall(r"var\((--hoard-[a-z0-9-]+)\)", text)) <= known | set(re.findall(r"(--[a-z0-9-]+)\s*:", text)), name
+    old = re.compile(r"#(?:212120|191918|2a2a29|3a3a39|ecebe8|ecb84f|f0c672)\b|Radio Canada|Literata", re.I)
+    for path in (*(ui / n for n in ("map.css", "map_time.js", "screens.css", "yearbook.css", "yearbook_book.css", "shortcut_page.html", "travel_away.html")), *(ui / "ambient").iterdir(),
+                 *(ui.parent / n for n in ("travel_front.py", "travel_screen.html", "table_chart.py", "yearbook_print.py", "shortcuts.py"))):
+        assert not old.search(path.read_text(encoding="utf-8")), path.name
+
+
 def test_the_id_is_the_one_of_the_key_in_the_manifest():
     import hashlib
     manifest = json.loads((ext.FOLDER / "manifest.json").read_text(encoding="utf-8"))

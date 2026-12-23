@@ -1,7 +1,7 @@
 """Bring into the browser extension (``hoard_link/hub/extension``) the files it shares with others.
 
 * ``common/``: the gestures with what they load and the shared theme (``theme.css``: the colours of the Hub and of each app), from
-  ``hoard_link/ui`` of this repository; the look of its own pages, ``ui/look.css``, belongs to the extension;
+  ``hoard_link/ui`` of this repository, and ``ui/look.css``, the parts of the Hub (``hoard_link/hub/ui``);
 * ``agent/``: how Faustus uses the tabs, from ``browser-extension`` of Faustus (``--faustus``, a folder).
 
 ``--check`` changes nothing and says what is behind (exit 1). Without ``--faustus`` only ``common`` is looked at. The
@@ -19,14 +19,14 @@ HERE = ROOT / "hoard_link" / "hub" / "extension"
 UI = ROOT / "hoard_link" / "ui"
 AGENT = ("controller.js", "journeys.js", "capture.js", "relay.js")
 SHARED = ("gestures.js", "motion.js", "compare.js", "compare-view.js", "compare-mesh.js", "compare-solid.js")
-RENAMED = {"theme.css": "hoard-theme.css"}
+LOOK = {HERE / "common" / "theme.css": UI / "hoard-theme.css", HERE / "ui" / "look.css": ROOT / "hoard_link" / "hub" / "ui" / "look.css"}
 
 
 def wanted(faustus: Path | None = None) -> dict[Path, bytes]:
     """Each file of the extension that comes from elsewhere, with what it must hold."""
     lf = lambda path: path.read_bytes().replace(b"\r\n", b"\n")      # noqa: E731
     out = {HERE / "common" / name: lf(UI / name) for name in SHARED}
-    out.update({HERE / "common" / name: lf(UI / source) for name, source in RENAMED.items()})
+    out.update({path: lf(source) for path, source in LOOK.items()})
     if faustus:
         out.update({HERE / "agent" / name: lf(faustus / "browser-extension" / name) for name in AGENT})
     return out

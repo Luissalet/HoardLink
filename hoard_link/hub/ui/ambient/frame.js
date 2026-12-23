@@ -72,9 +72,9 @@ function drift() {
 }
 const oklch = (l, c, hue) => `oklch(${l.toFixed(3)} ${c.toFixed(3)} ${hue})`;
 function light() {
-  const {level, night} = panel.light, mix = (a, b) => a + (b - a) * level, warm = .008 + .016 * night;
+  const {level, night} = panel.light, mix = (a, b) => a + (b - a) * level, warm = .014 + .012 * night;
   html.toggleAttribute('data-off', level === 0);
-  const colours = {'--amb-fondo': level === 0 || night >= 1 ? '#000' : oklch(.155 * (1 - .6 * night), .002, 90), '--amb-pozo': oklch(mix(.2, .235), .003, 90), '--amb-linea': oklch(mix(.24, .3), .003, 90),
+  const colours = {'--amb-fondo': level === 0 || night >= 1 ? '#000' : oklch(.155 * (1 - .6 * night), .010, 92), '--amb-pozo': oklch(mix(.2, .235), .014, 92), '--amb-linea': oklch(mix(.24, .3), .016, 88),
     '--amb-tinta': oklch(mix(.43, .8), warm, 80), '--amb-tinta-2': oklch(mix(.42, .68), warm, 80), '--amb-tinta-3': oklch(mix(.4, .58), warm, 80),
     '--amb-acento': oklch(mix(.46, .74), .11, 80), '--amb-mal': oklch(mix(.45, .66), .13, 32), '--amb-foto': mix(.35, 1).toFixed(2)};
   for (const [name, value] of Object.entries(colours)) html.style.setProperty(name, value);
@@ -208,7 +208,7 @@ else {
     const first = await api(`/api/screens/panel?key=${encodeURIComponent(key)}`).catch(() => null);
     if (first) { panel = {...panel, ...first}; seq = first.seq; since = first.since; light(); measure(); }
   }
-  await Promise.allSettled(['450 20px "Radio Canada"', '380 20px "Literata"'].map(font => document.fonts.load(font)));      // a view measures its text
+  await Promise.allSettled(['450 20px "Source Sans 3"', '380 20px Charter'].map(font => document.fonts.load(font)));      // a view measures its text
   await look();
   html.dataset.ready = '1';
   if (!preview) { minute(); listen(); }

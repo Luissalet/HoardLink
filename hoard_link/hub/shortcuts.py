@@ -898,7 +898,7 @@ class ShortcutsFacet(Facet):
             doc_id = doc_id.removesuffix(".webmanifest")
             doc = self.get_doc(doc_id)
             name = both(doc["name"])[self.lang()] if doc else "Hoard"
-            body = {"id": f"/s/{doc_id}", "name": name, "short_name": name[:24], "start_url": f"/s/{doc['id']}" if doc else "/", "scope": "/s/", "display": "standalone", "background_color": "#212120", "theme_color": "#212120",
+            body = {"id": f"/s/{doc_id}", "name": name, "short_name": name[:24], "start_url": f"/s/{doc['id']}" if doc else "/", "scope": "/s/", "display": "standalone", "background_color": "#1c1a14", "theme_color": "#1c1a14",
                     "icons": [{"src": "/ui/hub-icon-128.png", "sizes": "128x128", "type": "image/png"}]}
             return Reply(body=json.dumps(body, ensure_ascii=False).encode("utf-8"), content_type="application/manifest+json; charset=utf-8")
         return Reply(body=_PAGE.read_bytes(), content_type="text/html; charset=utf-8", headers={"Cache-Control": "no-cache"})

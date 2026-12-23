@@ -17,7 +17,7 @@
   const device = n => String(n || '').split('-').map(w => w.length < 3 ? w.toUpperCase() : w[0].toUpperCase() + w.slice(1)).join(' ');
   const spark = n => String(n || 'Spark').replace(/^Spark(\d+)$/, 'Spark $1');
   const whole = (n, node) => n ? tr(`El Hub y ${n} ${n === 1 ? 'app' : 'apps'} están en ${node}`, `The Hub and ${n} ${n === 1 ? 'app' : 'apps'} are on ${node}`) : tr(`El Hub está en ${node}`, `The Hub is on ${node}`);
-  const mark = app => `<i class="pg-dot" style="--hoard-tono:var(--hoard-tono-${app}, var(--hoard-tinta-3))"></i>`;
+  const mark = app => '<i class="pg-dot"></i>';
 
   const STATE = {
     waiting: ['En cola', 'Queued'], code: ['Enviando el programa', 'Sending the program'], packages: ['Instalando', 'Installing'], trial: ['Probando', 'Trying it'], ready: ['Preparada', 'Ready'],

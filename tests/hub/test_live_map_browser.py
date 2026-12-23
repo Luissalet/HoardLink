@@ -38,7 +38,7 @@ def visit(house, browser):  # noqa: F811
 
 def test_open_a_window_come_back_and_unfold_the_day(visit):
     _hub, go = visit
-    page = go("/map")
+    page = go("/map?screen=1")
     names = page.evaluate("[...document.querySelectorAll('.v')].map(v => v.firstChild.getAttribute('aria-label'))")
     assert any(n.startswith("Kafka") for n in names) and all(names) and page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     page.focus(".v[data-app=kafka] .v-abre")
@@ -67,7 +67,7 @@ def test_the_windows_say_how_many_work_and_a_night_that_waits_is_not_under_way(v
         shot["say"] = facet.say(shot)
         return shot
     monkeypatch.setattr(facet, "build", build)
-    page = go("/map")
+    page = go("/map?screen=1")
     said = lambda app: page.inner_text(f".v[data-app={app}] .v-t")  # noqa: E731
     page.wait_for_function("document.querySelector('.v[data-app=agora] .v-t').innerText.includes('Tarea')")
     assert "2 agentes, 4 tareas" in said("agora") and "Modelo cargado" in said("kafka") and "en marcha" not in said("faustus") and "Turno de noche en espera" in said("faustus")
@@ -76,17 +76,17 @@ def test_the_windows_say_how_many_work_and_a_night_that_waits_is_not_under_way(v
 
 def test_a_phone_and_a_browser_without_webgl(visit):
     _hub, go = visit
-    phone = go("/map?app=kafka", 390, 844)
+    phone = go("/map?screen=1&app=kafka", 390, 844)
     phone.wait_for_selector(".v.abierta h2")
     box = phone.eval_on_selector(".v.abierta [data-in=close]", "e => { const r = e.getBoundingClientRect(); return [r.width, r.height, document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2).closest('button') === e]; }")
     assert min(box[:2]) >= 40 and box[2] and phone.evaluate("document.documentElement.scrollWidth <= innerWidth")
-    plain = go("/map", script=NO_GL)
+    plain = go("/map?screen=1", script=NO_GL)
     assert plain.evaluate("document.querySelector('.mapa').classList.contains('sin-gl') && hoardMap.light() === null")
 
 
 def test_a_quiet_house_draws_nothing(visit):
     _hub, go = visit
-    page = go("/map")
+    page = go("/map?screen=1")
     if page.evaluate("hoardMap.light() === null"):
         pytest.skip("this browser has no WebGL2")
     page.wait_for_timeout(6000)

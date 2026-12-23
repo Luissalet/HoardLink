@@ -82,7 +82,7 @@ function install({ origin, ticket, icon, keys, log = () => {} }) {
       return win;
     }
     win = new BrowserWindow({
-      ...bounds, title: tr('Capturar', 'Capture'), icon, show: false, alwaysOnTop: true, skipTaskbar: true, autoHideMenuBar: true, minimizable: false, maximizable: false, backgroundColor: '#212120',
+      ...bounds, title: tr('Capturar', 'Capture'), icon, show: false, alwaysOnTop: true, skipTaskbar: true, autoHideMenuBar: true, minimizable: false, maximizable: false, backgroundColor: '#1c1a14',
       webPreferences: { preload: path.join(__dirname, 'preload-capture.cjs'), contextIsolation: true, sandbox: true, additionalArguments: [`--hoard-hub-origin=${origin}`] },
     });
     win.on('close', (e) => { if (!install.quitting) { e.preventDefault(); win.hide(); } });

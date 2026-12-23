@@ -5,16 +5,17 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Mapa</title>
 <link rel="icon" href="/ui/hub-icon-128.png" type="image/png">
-<meta name="theme-color" content="#111110">
+<meta name="theme-color" content="#161410">
 <script>{const q=new URLSearchParams(location.search);if(!q.get('screen'))location.replace('/'+(location.hash.includes('hub-session=')?location.hash.replace(/&view=[^&]*/,'')+'&view=hub%2Fmap':'#hub/map'));}</script>
 <script src="/ui/browser-session.js"></script>
 <script>try{const d=document.documentElement;d.lang=(localStorage.getItem('hub.lang')||navigator.language||'es').startsWith('es')?'es':'en';if(localStorage.getItem('hub.theme')==='light')d.dataset.theme='light';if(new URLSearchParams(location.search).get('screen'))d.dataset.theme='dark'}catch(e){}</script>
 <link rel="stylesheet" href="/ui/hoard-theme.css">
+<link rel="stylesheet" href="/ui/look.css">
 <link rel="stylesheet" href="/ui/browser-session.css">
 <link rel="stylesheet" href="/ui/map.css">
 <script type="module" src="/api/family/gestures.js"></script>
 </head>
-<body class="h">
+<body>
 <div id="map"></div>
 <script type="module">import {mount} from '/ui/map.js'; const q = new URLSearchParams(location.search); mount(document.getElementById('map'), {page: true, screen: !!q.get('screen'), app: q.get('app'), uri: q.get('uri'), at: q.get('at')});</script>
 </body>
