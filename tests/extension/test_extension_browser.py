@@ -148,6 +148,14 @@ def test_the_palette_over_a_page_has_the_colours_of_the_hub_and_copies(browser, 
         browser.worker.evaluate("chrome.storage.local.remove('theme')")
 
 
+def test_a_page_that_nothing_can_keep_is_not_left_for_the_night(browser):
+    page = browser.open("noticias")
+    browser.press(page)
+    frame = browser.palette(page)
+    frame.locator("hoard-gestures dialog[open] .h-fila", has_text="Que lo haga esta noche").first.click()
+    frame.locator("hoard-gestures .h-toast", has_text="No se hará esta noche, porque no se ha podido guardar: La nieve").wait_for(timeout=5000)      # this Hub has no Links
+
+
 def test_a_highlight_is_found_again_when_the_page_has_changed(browser):
     page = browser.open("noticias")
     browser.press(page)

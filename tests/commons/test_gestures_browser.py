@@ -209,6 +209,19 @@ def test_faustus_is_asked_with_the_thing_in_front(world):
     assert page.locator(".hoard-copilot-asked").inner_text().startswith("El consejo")
 
 
+def test_what_could_not_be_saved_is_not_said_to_be_done_tonight(world):
+    page = world.page
+    queued = lambda: [body["uri"] for path, body in world.asked if path == "/api/night/queue"]      # noqa: E731
+    page.evaluate("void (hoardGestures.prepare = (thing) => (thing.title === 'Una página' ? { title: 'Una página', url: 'https://ejemplo.org/', type: 'link/url' } : thing))")      # nothing keeps it: it comes back without an address
+    page.evaluate("hoardGestures.tonight([{ title: 'Una página', url: 'https://ejemplo.org/', type: 'link/url' }])")
+    notes = page.locator("hoard-gestures .h-toast")
+    notes.filter(has_text="No se hará esta noche, porque no se ha podido guardar: Una página").wait_for()
+    assert queued() == [] and notes.filter(has_text="Se hará esta noche").count() == 0
+    page.evaluate("u => hoardGestures.tonight([{ title: 'Una página', url: 'https://ejemplo.org/', type: 'link/url' }, { uri: u, title: 'La casa', type: 'text' }])", ROWS[0][0])
+    notes.filter(has_text="Se hará esta noche: La casa").wait_for()          # and of two things, each is told as it is
+    assert queued() == [ROWS[0][0]] and notes.filter(has_text="No se hará esta noche").count() >= 1
+
+
 def test_words_find_a_thing_with_its_passage_and_space_looks_at_it(world):
     page = world.page
     page.keyboard.press("Control+k")
