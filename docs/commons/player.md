@@ -1,7 +1,7 @@
 # `<hoard-player>`: listening for a long while
 
 One player for what is heard for minutes or hours: a reading, a meeting, a diary, a rehearsal. The waveform of the quick look (`paint` in `gestures.js`) stays for a glance.
-`install_spa` / `installSpa` serve it at `/api/family/player.js`. It needs `hoard-theme.css`.
+`install_spa` / `installSpa` serve it at `/api/family/player.js`. It takes the colours and the letter of the page: from the gestures, from `hoard-theme.css`, or from the text around it.
 
 ```html
 <script type="module" src="/api/family/player.js"></script>

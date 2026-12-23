@@ -152,3 +152,16 @@ def test_it_fits_and_the_buttons_can_be_touched(desk, width):
     desk.set_viewport_size({"width": width, "height": 800})
     box = desk.evaluate("""() => ({ wide: document.documentElement.scrollWidth, small: [...document.querySelectorAll('.hp button')].filter((b) => b.offsetParent && b.offsetHeight < (innerWidth < 760 ? 40 : 28)).length })""")
     assert box["wide"] <= width and box["small"] == 0, json.dumps(box)
+
+
+def test_it_is_dressed_on_a_page_with_the_theme_or_without_it(desk):
+    look = """() => { const css = (q) => getComputedStyle(document.querySelector(q)); const play = css('.hp-play'); return { play: play.backgroundColor, on: play.color, flat: css('.hp-skip').backgroundColor,
+      edge: css('.hp-skip').borderTopStyle + css('.hp-skip').borderTopColor, stroke: css('.hp-skip .h-ic').fill, bar: css('.hp-track input').appearance, word: css('.hpt span[data-i]').color }; }"""
+    accent = desk.evaluate("(() => { const p = document.body.appendChild(document.createElement('p')); p.style.color = 'var(--hoard-accent)'; const c = getComputedStyle(p).color; p.remove(); return c; })()")
+    themed = desk.evaluate(look)
+    assert themed["play"] == accent                                                     # the accent of the app on what is done most
+    desk.evaluate("document.querySelector('link').remove(); document.body.style.cssText = 'color:rgb(34,34,34);background:#fff'")
+    bare = desk.evaluate(look)
+    assert bare["word"] == "rgb(34, 34, 34)"
+    for one in (themed, bare):
+        assert one["play"] not in ("rgba(0, 0, 0, 0)", one["on"]) and one["flat"] == "rgba(0, 0, 0, 0)" and one["edge"] == "solidrgba(0, 0, 0, 0)" and one["stroke"] == "none" and one["bar"] == "none", one
