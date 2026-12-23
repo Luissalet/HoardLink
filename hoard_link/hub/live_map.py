@@ -652,6 +652,11 @@ class LiveMapFacet(Facet):
         waiting = self._waiting(listed)
         trouble = gone_ + [t for t in self._trouble(rows, held, jobs) if not any(t.get("app") in g["apps"] for g in gone_)]
         on_way = self._on_the_way(errands, orders, jobs, lease, rows, turns, serving, {w["id"] for w in waiting})
+        # The orders and what is being made for them are read apart, seconds from each other: who makes a piece is lit even when
+        # the conversion it goes in has not been read yet.
+        for r in on_way:
+            if r["k"] == "order" and r["state"] == "running" and r["app"] in windows and not work.get(r["app"]):
+                work[r["app"]] = [{"k": "step", "since": r["since"], "x": r["x"], "text": r["why"], "id": r["id"], "p": r["p"]}]
         places: dict[str, Any] = {}
         waits: dict[str, int] = {}
         for w in waiting:

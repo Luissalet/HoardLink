@@ -205,6 +205,13 @@ def test_an_order_is_one_line_with_what_is_left_and_who_makes_it(order_house):  
     assert (row["id"], row["state"], row["open"]) == (key, "running", f"/#orders/{key}") and row["path"][0] == "you" and "forge" in row["path"] and "0 de " in row["why"]["es"], row
     assert [w["k"] for w in facet.build(wait=1)["way"]] == ["order"]          # its conversions are not told again
     assert facet.build(wait=1)["places"]["studio"]["work"]
+    errands, facet._errands = facet._errands, lambda: []          # the order has been read and its conversion not yet: who makes it is lit all the same
+    facet.sources.stale("errands")
+    assert wait_for(lambda: not (facet.build(wait=1), facet.sources._held["errands"][1])[1], 8, .1)
+    lit = facet.build(wait=1)["places"]["studio"]["work"]
+    assert [w["id"] for w in lit] == [key] and lit[0]["text"]["es"]
+    facet._errands = errands
+    facet.sources.stale("errands")
     other = {"id": "x1", "by": "orders", "state": "running", "steps": [{"app": "studio", "state": "running", "does": {"es": "Otra cosa", "en": "Something else"}}]}
     assert "Otra cosa" not in str(facet._on_the_way([other], facet._orders(), [], {}, {}, [], {}, set()))          # nor is what another order is doing said of this one
     shot = facet.build(wait=1)
