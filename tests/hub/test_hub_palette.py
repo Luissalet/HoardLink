@@ -93,6 +93,7 @@ def test_palette_keep_alive_theme_and_scale(tmp_path, width, monkeypatch):
                 assert page.evaluate("getComputedStyle(document.body).backgroundColor") == 'rgb(246, 243, 236)'
                 # The other pages of the section can be reached at any width.
                 pages = page.locator('#hub-tabs a, #hub-tabs button, #hub-tabs option, #hub-context-tools a, #hub-context-tools button, #hub-context-tools option')
+                pages.filter(has_text='Eventos').first.wait_for(state='attached')          # drawn after the reload
                 assert {'Copias', 'Eventos'} <= {x.strip() for x in pages.all_text_contents()}
                 if width > 900:
                     labels = page.locator('.hub-nav-label').all_inner_texts()
