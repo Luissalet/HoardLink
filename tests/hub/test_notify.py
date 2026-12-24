@@ -15,7 +15,7 @@ from pathlib import Path
 
 import pytest
 
-from hoard_link.hub import tools
+from hoard_link.hub import ops_watch, tools
 from hoard_link.hub.notify import (CHANNELS, MASK, NotifyFacet, build_toast_ps1, clean_url, is_masked, mask,
                                    xml_escape)
 from hoard_link.hub.server import make_server
@@ -77,10 +77,15 @@ class Rec:
         return [n["title"] for n, _ in self.calls]
 
 
+@pytest.fixture(autouse=True)
+def nothing_wrong_here(monkeypatch):
+    """The disk and backup watch looks as soon as the Hub opens and would send notices about this machine."""
+    monkeypatch.setattr(ops_watch, "backup_warnings", lambda *a: [])
+
+
 @pytest.fixture
 def hub(hub):
     """These tests are about routing and channels, so the priority decides; what interrupts is in test_summaries.py."""
-    hub.facet("today_home")._ops.close()               # the disk and backup watch of this machine sends notices of its own
     hub.facet("notify").update_config({"interrupt": "priority"})
     return hub
 
