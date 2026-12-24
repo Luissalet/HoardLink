@@ -9,6 +9,9 @@ Automation, **Modes** (`#hub/modes`, `ui/modes_page.js`), and Ctrl K on any page
 (what can be done now), `night`, `suggestion` and `time` (the timeline); an empty list is everything. System → State does not
 change with the mode.
 
+The editor has the apps, the launch groups, the sphere and who may interrupt, and folded: when it goes in by itself, what the Desk shows with it, and the
+models and servers. **What it would do now** says it before entering.
+
 ## Entering
 
 The page and the notices change at once; apps and models follow on a worker (`applying: true`).
