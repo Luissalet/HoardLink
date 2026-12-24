@@ -918,7 +918,7 @@ class ShortcutsFacet(Facet):
             tool("hub_shortcuts", "Everything that runs on its own: shortcuts, rules, scheduled jobs and Faustus's procedures, with what each does in one sentence, its last and next run and what waits for the person / atajos.\n"
                  "id: one whole, with its document and its runs. gallery=true: ten ready to take. Read only. Keywords: atajos, automatismos, automatizaciones, reglas, qué corre solo.",
                  {"id": ident, "gallery": {"type": "boolean"}}, read=True),
-            tool("hub_shortcut_write", "Make a shortcut from a sentence / montar un atajo a partir de una frase.\nAnswers the document, its sentences, what it lacks and what could not be placed (missing). With save=true it "
+            tool("hub_shortcut_write", "Make a shortcut from a sentence / montar un atajo a partir de una frase.\nAnswers the document, its sentences, what it lacks, what could not be placed (missing) and, in notes, what no app tells or cannot be told apart. With save=true it "
                  "is kept, switched off. Example: {\"text\": \"cuando grabe una reunión, transcríbela y avísame\"}. Keywords: crear atajo, automatizar, cuando pase esto haz.",
                  {"text": text, "lang": {"type": "string", "enum": ["es", "en"]}, "save": {"type": "boolean", "default": False}}, ("text",)),
             tool("hub_shortcut_save", "Create or change a shortcut, a rule or a job / guardar un atajo.\nWith doc.id it changes that one, wherever it lives. on=true switches it on; it must have no problems. Look at it first with "

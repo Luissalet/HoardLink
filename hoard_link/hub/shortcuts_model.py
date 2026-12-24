@@ -65,12 +65,43 @@ EVENTS: dict[str, tuple[str, str]] = {
     "ledger.payment.failed": ("falle un pago", "a payment fails"),
     "ledger.subscription.price": ("cambie el precio de una suscripción", "a subscription changes its price"),
     "ledger.subscription.new": ("aparezca una suscripción nueva", "a new subscription shows up"),
+    "ledger.subscription.upcoming": ("vayan a cobrar una suscripción", "a subscription is about to be charged"),
+    "ledger.subscription.trial": ("esté a punto de acabar una prueba gratuita", "a free trial is about to end"),
+    "ledger.subscription.cancelled": ("se cancele una suscripción", "a subscription is cancelled"),
+    "ledger.budget.warning": ("quede poco de un presupuesto", "a budget is nearly used up"),
+    "ledger.budget.over": ("te pases de un presupuesto", "you go over a budget"),
+    "ledger.mail.bill": ("llegue un recibo por correo", "a bill arrives by mail"),
+    "ledger.receivables.payment_found": ("aparezca el pago de una factura tuya", "the payment of one of your invoices shows up"),
+    "homehoard.fault.opened": ("se apunte una avería en casa", "a fault is noted at home"),
+    "homehoard.fault.fixed": ("se arregle una avería de casa", "a fault at home is fixed"),
     "homehoard.maintenance.due": ("toque un mantenimiento de la casa", "a home maintenance is due"),
     "kafka.deadline.created": ("se apunte un plazo", "a deadline is added"),
-    "kafka.document.archived": ("se archive un papel", "a document is filed"),
+    "kafka.deadline.soon": ("quede poco para un plazo", "a deadline is close"),
+    "kafka.deadline.overdue": ("se pase un plazo", "a deadline is overdue"),
+    "kafka.document.archived": ("se archive un papel en Kafka", "a document is filed in Kafka"),
     "kafka.warranty.created": ("se guarde una garantía", "a warranty is saved"),
     "people.commitment.added": ("apuntes un compromiso con alguien", "you note a commitment to someone"),
     "people.commitment.noted": ("apuntes un compromiso con alguien", "you note a commitment to someone"),
+    "people.commitment.done": ("se cumpla un compromiso", "a commitment is kept"),
+    "people.commitment.overdue": ("se pase un compromiso", "a commitment is overdue"),
+    "cookhoard.pantry.expiring": ("algo de la despensa esté a punto de caducar", "something in the pantry is about to expire"),
+    "cookhoard.menu.planned": ("se planifique el menú", "the menu is planned"),
+    "links.watch.changed": ("cambie una página que sigues", "a page you follow changes"),
+    "links.page.changed": ("cambie una página guardada", "a saved page changes"),
+    "links.listen.ready": ("esté lista una lectura para escuchar", "a reading is ready to listen to"),
+    "phileas.trip.changed": ("cambie un viaje", "a trip changes"),
+    "phileas.checkin.open": ("se abra la facturación de un vuelo", "check-in opens for a flight"),
+    "tantalus.secondhand.found": ("aparezca algo de segunda mano que buscas", "something second-hand you look for shows up"),
+    "mercator.post.scheduled": ("se programe una publicación", "a post is scheduled"),
+    "mercator.post.published": ("se publique algo en Mercator", "something is published in Mercator"),
+    "cicero.deck.exported": ("se exporte una presentación", "a presentation is exported"),
+    "vulcan.print.started": ("empiece una impresión", "a print starts"),
+    "vulcan.print.finished": ("termine una impresión", "a print finishes"),
+    "vulcan.print.failed": ("falle una impresión", "a print fails"),
+    "silver.battle.ended": ("acabe un combate", "a battle ends"),
+    "silver.cup.won": ("alguien gane una copa", "someone wins a cup"),
+    "cassandra.site.down": ("se caiga una web que vigilas", "a site you watch goes down"),
+    "cassandra.site.cert_expiring": ("vaya a caducar el certificado de una web", "the certificate of a site is about to expire"),
     "funes.minutes.ready": ("esté lista el acta de una reunión", "the minutes of a meeting are ready"),
     "pygmalion.job.done": ("acabe un entrenamiento de Pygmalion", "a training job of Pygmalion ends"),
     "lumiere.job.done": ("termine un vídeo", "a video is finished"),
@@ -542,6 +573,8 @@ class Words:
             value = value if isinstance(value, list) else [v.strip() for v in str(value if value is not None else "").split(",") if v.strip()] if c.get("op") not in ("over", "under") else [value]
             if c.get("op") in ("is", "not") and field.startswith("event."):
                 value = [VALUE_WORDS.get(str(v).casefold(), (v, v))[0 if lang == "es" else 1] for v in value]
+            if field == "event.data.app":
+                value = [self.app(v) for v in value]
             value = ", ".join(str(v) for v in value[:-1]) + ((" o " if lang == "es" else " or ") if len(value) > 1 else "") + str(value[-1]) if value else "…"
             op = OP_WORDS.get(str(c.get("op") or "contains"), OP_WORDS["contains"])[0 if lang == "es" else 1]
             parts.append(f"{op} {name}" if c.get("op") == "exists" else f"{name} {op} {value}")

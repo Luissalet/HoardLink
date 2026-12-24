@@ -21,8 +21,9 @@ from .. import fam_materials as fm
 from . import actions, jobs
 from .materials_graph import Holder
 from .rules import rule_matches
+from .shortcuts_events import OWNERS, THINGS
 from .shortcuts_model import EVENTS, QUIET_EVENTS, a_an, both, data_word, first_unmet, lower, month_times, once_at, tidy, _an
-from .shortcuts_names import DATA_WORDS
+from .shortcuts_names import DATA_WORDS, VALUE_WORDS
 from .shortcuts_run import view_of
 
 logger = logging.getLogger("hoard_hub.shortcuts")
@@ -181,6 +182,10 @@ class Looker:
                 return {"type": fm.type_of_file(value), "path": value, "title": title or os.path.splitext(os.path.basename(value))[0]}
             if spec and spec.get("field"):
                 return {"type": "text/plain", "text": value, "title": title or value[:80]}
+        told = THINGS.get(str(event.get("type") or "")) if not (spec and spec.get("field")) else None
+        if told and data.get(told[2]) not in (None, "") and self.materials and (told[0], told[1]) in self.materials.registry().kinds:       # it only says which one
+            uri = f"hoard://{told[0]}/{told[1]}/{data[told[2]]}"
+            return self.facet.row(uri) or {"uri": uri, "app": told[0], "kind": told[1], "type": self.materials.registry().type_of_kind(told[0], told[1]), "title": title or str(data.get("merchant") or data[told[2]])}
         return None
 
     def _event_input(self, doc: dict[str, Any], event: dict[str, Any]) -> dict[str, Any]:
@@ -513,7 +518,8 @@ class Looker:
             return self.materials.registry().holder(ref.app, ref.kind) if ref and self.materials else None
         if spec.get("from") == "event" and spec.get("type"):
             return self._loose(str(spec["type"]))
-        return None
+        told = THINGS.get(str(when.get("type") or "")) if when.get("on") == "event" and spec.get("from") in (None, "event") and not spec.get("field") else None
+        return self.materials.registry().holder(told[0], told[1]) if told and self.materials and (told[0], told[1]) in self.materials.registry().kinds else None
 
     def after(self, holder: Optional[Holder], step: dict[str, Any]) -> Optional[Holder]:
         """What is in hand after a step, from what was."""
@@ -826,6 +832,7 @@ class Looker:
             observed.setdefault(kind, {"type": kind, "app": kind.split(".")[0], "n": 0})
         used = {t for r in self.hub.rules.list() for t in str((r.get("when") or {}).get("type") or "").split("|")}
         installed = {a.id for a in self.hub.apps} | {"hub", "mail", "purchases", "digest", "materials", "proposal", "night", "agora", "notify"}
+        installed |= {name for name, owner in OWNERS.items() if owner in installed}                       # what an app that is now part of another says
         events = []
         for entry in observed.values():
             app = entry["app"] if entry["app"] in installed else entry["type"].split(".")[0]
@@ -841,6 +848,7 @@ class Looker:
         for thing in things:
             thing["one"] = one(thing["label"])
         return {"ok": True, "things": things, "types": [{"type": t, "label": fm.label_of(t), "one": one(fm.label_of(t)), "n": n} for t, n in sorted(types.items(), key=lambda p: -p[1])], "events": events,
+                "words": DATA_WORDS, "values": VALUE_WORDS,
                 "modes": self.facet.modes(), "projects": [{"id": k, "title": v} for k, v in self.facet.projects().items()],
                 "apps": [{"id": a.id, "name": self.facet.words().app(a.id)} for a in sorted(self.hub.apps, key=lambda a: a.name.casefold())],
                 "words": {k: list(v) for k, v in DATA_WORDS.items()}, "folder": os.path.join(os.path.expanduser("~"), "Documents")}

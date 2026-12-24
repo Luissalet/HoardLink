@@ -7,7 +7,7 @@ original back.
 
 Code: `hoard_link/hub/shortcuts.py` (store, routes, tools, what starts one), `shortcuts_model.py` (the document and its
 sentences), `shortcuts_run.py` (running it), `shortcuts_look.py` (what it would do and would have done), `shortcuts_words.py`
-(from a sentence), `shortcuts_gallery.py` (ten to start with), `shortcuts_names.py` (words for the Hub's own rules). Page:
+and `shortcuts_events.py` (from a sentence), `shortcuts_gallery.py` (ten to start with), `shortcuts_names.py` (words for the Hub's own rules). Page:
 `#hub/shortcuts`, `hoard_link/hub/ui/shortcuts*.js`. State: `<data>/shortcuts.db`.
 
 ## What an app does for it
@@ -46,7 +46,10 @@ Texts take `${thing.title}`, `${thing.summary}`, `${result.title}`, `${result.te
 `/write` reads it with the language model when it answers, checked against what the installed apps really have, and with words when it does
 not. It knows hours in words («a las seis y media» is said of the afternoon), days of the month («a final de mes»), a single day («el viernes
 a las 6»), questions («dime qué plazos tengo» writes the answer and tells it) and things by their name. What no step can do comes in
-`missing`; the page offers to leave it to Faustus.
+`missing`; the page offers to leave it to Faustus. How people say each event of the apps («cuando archive una factura en Kafka», «tell me when
+I go over budget») is in `shortcuts_events.py`: it is read as that event, narrowed by what it carries (the kind of document, who sends it).
+When no app tells that something happens, the shortcut comes without a when and `notes` says so; when only a part cannot be checked, `notes`
+says which part.
 
 Things put together go to the language model with a share each when they do not all fit whole.
 

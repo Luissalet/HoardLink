@@ -147,7 +147,7 @@ async function edit(start, written = null) {
 
     const paint = () => {
       const name = input('text', doc.name, {maxLength: 120, required: true}); name.oninput = () => { doc.name = name.value; };
-      const on = choice(tr('Cuándo', 'When'), options(WHEN), doc.when.on, value => { doc.when = {on: value, ...(value === 'time' ? {at: '09:00'} : value === 'thing' ? {app: catalogue.things[0]?.app, kind: catalogue.things[0]?.kind, change: 'new'} : value === 'event' ? {type: catalogue.events[0]?.type} : {})}; if (value === 'thing') doc.with = null; paint(); changed(); });
+      const on = choice(tr('Cuándo', 'When'), [...doc.when.on ? [] : [['', tr('Elige cuándo', 'Choose when')]], ...options(WHEN)], doc.when.on || '', value => { doc.when = {on: value, ...(value === 'time' ? {at: '09:00'} : value === 'thing' ? {app: catalogue.things[0]?.app, kind: catalogue.things[0]?.kind, change: 'new'} : value === 'event' ? {type: catalogue.events[0]?.type} : {})}; if (value === 'thing') doc.with = null; paint(); changed(); });
       form.replaceChildren(node('div', 'pg-fields', wide(field(tr('Nombre', 'Name'), name)), field(tr('Cuándo', 'When'), on), ...whenFields()),
         node('div', 'pg-fields', withFields()), conditions(), steps(),
         field(tr('Al terminar', 'At the end'), choice(tr('Al terminar', 'At the end'), [['do', tr('Hacerlo todo solo', 'Do everything on its own')], ['propose', tr('Prepararlo y esperar mi sí', 'Prepare it and wait for my yes')]], doc.result || 'do', value => { doc.result = value; changed(); })),
@@ -175,10 +175,14 @@ async function edit(start, written = null) {
         return parts;
       }
       if (w.on === 'thing') return [field(tr('Qué', 'What'), things(w, value => { Object.assign(w, value); changed(); })), field(tr('Cuando', 'When it is'), choice(tr('Cuando', 'When it is'), [['new', tr('sea nuevo', 'new')], ['changed', tr('cambie', 'changed')], ['any', tr('las dos cosas', 'either')]], w.change || 'new', value => { w.change = value; changed(); }))];
-      if (w.on === 'event') return [field(tr('Qué pasa', 'What happens'), choice(tr('Qué pasa', 'What happens'), known(catalogue.events.map(one => [one.type, `${text(one.label) || one.type}${one.app_name && one.app !== 'hub' ? ` · ${one.app_name}` : ''}`]), w.type), w.type, value => { w.type = value; changed(); }))];
+      if (w.on === 'event') return [field(tr('Qué pasa', 'What happens'), choice(tr('Qué pasa', 'What happens'), known(catalogue.events.map(one => [one.type, `${text(one.label) || one.type}${one.app_name && one.app !== 'hub' ? ` · ${one.app_name}` : ''}`]), w.type, String(w.type || '').split('|').map(type => text(catalogue.events.find(one => one.type === type)?.label)).find(Boolean)), w.type, value => { w.type = value; changed(); }))];
       return [];
     }
-    const known = (rows, value) => value && !rows.some(([id]) => id === value) ? [[value, value], ...rows] : rows;
+    const known = (rows, value, name = '') => value && !rows.some(([id]) => id === value) ? [[value, name || value], ...rows] : rows;
+    /** What the data of an event is called, and its values: «clase», «factura». They are kept as the app says them. */
+    const dataName = path => { const last = String(path).split('.').at(-1), said = catalogue.words?.[last]; return said ? tr(...said).replace(/^./, first => first.toUpperCase()) : last; };
+    const valueName = value => tr(...(catalogue.values?.[value] || [value, value]));
+    const valueOf = said => Object.keys(catalogue.values || {}).find(key => catalogue.values[key].includes(said.trim().toLowerCase())) || said;
     const things = (holder, change) => choice(tr('Qué', 'What'), known(catalogue.things.map(one => [`${one.app}/${one.kind}`, `${text(one.label)} · ${one.app_name}`]), holder.app ? `${holder.app}/${holder.kind}` : ''), holder.app ? `${holder.app}/${holder.kind}` : '', value => { const one = catalogue.things.find(row => `${row.app}/${row.kind}` === value); if (one) change({app: one.app, kind: one.kind, type: one.type}); });
     function withFields() {
       if (doc.when.on === 'thing') return [];
@@ -198,8 +202,9 @@ async function edit(start, written = null) {
       const box = el('div', 'pg-list');
       const fields = known([['thing.title', tr('El título', 'The title')], ['thing.summary', tr('El resumen', 'The summary')], ['thing.text', tr('El texto', 'The text')], ['thing.app', tr('La app', 'The app')]], '');
       doc.only.forEach((rule, i) => {
-        const value = input('text', rule.value ?? ''); value.onchange = () => { rule.value = value.value; changed(); };
-        box.append(node('div', 'pg-fields', field(tr('Solo si', 'Only if'), choice(tr('Solo si', 'Only if'), known(fields, rule.field), rule.field, chosen => { rule.field = chosen; changed(); })), field(tr('Condición', 'Condition'), choice(tr('Condición', 'Condition'), options(OP), rule.op, chosen => { rule.op = chosen; changed(); })),
+        const ofEvent = String(rule.field).startsWith('event.') && ['is', 'not'].includes(rule.op), value = input('text', ofEvent ? valueName(rule.value ?? '') : rule.value ?? '');
+        value.onchange = () => { rule.value = ofEvent ? valueOf(value.value) : value.value; changed(); };
+        box.append(node('div', 'pg-fields', field(tr('Solo si', 'Only if'), choice(tr('Solo si', 'Only if'), known(fields, rule.field, String(rule.field).startsWith('event.') ? dataName(rule.field) : ''), rule.field, chosen => { rule.field = chosen; changed(); })), field(tr('Condición', 'Condition'), choice(tr('Condición', 'Condition'), options(OP), rule.op, chosen => { rule.op = chosen; changed(); })),
           field(tr('Qué (con comas, cualquiera)', 'What (commas: any of them)'), value), node('div', 'pg-actions', button(tr('Quitar', 'Remove'), () => { doc.only.splice(i, 1); paint(); changed(); }, 'ghost small'))));
       });
       box.append(node('div', 'pg-actions', button(tr('Añadir una condición', 'Add a condition'), () => { doc.only.push({field: 'thing.title', op: 'contains', value: ''}); paint(); }, 'ghost small')));
@@ -243,6 +248,7 @@ async function edit(start, written = null) {
     }
     form.onsubmit = event => { event.preventDefault(); save(fresh ? true : doc.on); };
     if (written?.missing?.length) body.append(el('p', 'err', tr('No sé hacer: ', 'I cannot do: ') + written.missing.map(text).join(', ')));
+    for (const said of written?.notes || []) body.append(el('p', 'err', text(said)));
     body.append(form); paint(); check();
   });
 }

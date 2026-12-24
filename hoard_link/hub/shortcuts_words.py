@@ -6,7 +6,8 @@ kind of thing, a button), with which things, and each thing to do, matched again
 is in hand at that point (:meth:`shortcuts_look.Looker.options`). No app is named here: the words come from their
 declarations and from :data:`ALSO`, how people call each type of material.
 
-What could not be placed is given back in ``missing``, in the person's own words, instead of being guessed.
+What could not be placed is given back in ``missing``, in the person's own words, instead of being guessed. What no app says that
+happens leaves the shortcut without a when, and ``notes`` says so (:mod:`shortcuts_events` has how people say each event).
 """
 
 from __future__ import annotations
@@ -20,6 +21,7 @@ from typing import Any, Optional
 from .. import fam_materials as fm
 from ..dates import parse_when
 from .live_map_moves import HOUSE
+from . import shortcuts_events as said_events
 from .shortcuts_model import EVENTS, Words, once_at, tidy
 
 MODEL_WAIT_S = 60.0
@@ -28,7 +30,7 @@ ALSO: dict[str, str] = {
     "text": "texto escrito nota text note writing", "document": "documento papel pdf archivo fichero document paper file", "deck": "presentacion diapositivas powerpoint slides presentation deck",
     "table": "tabla hoja excel csv datos spreadsheet table", "image": "foto imagen dibujo captura picture photo image", "audio": "audio sonido grabacion podcast escuchar oir leeme leelo leer voz listen read aloud sound recording",
     "video": "video clip animacion pelicula grabacion", "mesh": "pieza figura modelo 3d stl maqueta escultura imprimir model print piece figure", "print": "gcode laminado sliced",
-    "page": "pagina articulo web lectura page article", "link": "enlace direccion url link address", "quote": "cita pasaje subrayado quote highlight", "design": "diseno pantalla silueta design",
+    "page": "pagina articulo enlace web lectura page article link", "link": "enlace direccion url link address", "quote": "cita pasaje subrayado quote highlight", "design": "diseno pantalla silueta design",
     "style": "paleta colores tema palette style", "character": "personaje character", "place": "lugar viaje mapa ruta place trip map", "task": "tarea compromiso pendiente task commitment promise",
     "deadline": "plazo fecha cita recordatorio agenda calendario vencimiento deadline date reminder calendar", "contact": "persona contacto cliente contact person", "expense": "gasto factura recibo pago movimiento ticket expense invoice receipt payment",
     "product": "producto pedido envio compra paquete product order parcel", "item": "objeto cosa casa item object", "recipe": "receta recetario cocina recipe cookbook", "game": "juego partida game", "card": "tarjetas repasar estudiar examen asignatura cards study exam",
@@ -67,6 +69,8 @@ _NAMED_FORMAT = {"word": "docx", "powerpoint": "pptx", "excel": "xlsx", "markdow
 _DAYS = {"lunes": "mon", "martes": "tue", "miercoles": "wed", "jueves": "thu", "viernes": "fri", "sabado": "sat", "domingo": "sun",
          "monday": "mon", "tuesday": "tue", "wednesday": "wed", "thursday": "thu", "friday": "fri", "saturday": "sat", "sunday": "sun"}
 _TRIGGER = r"cuando|cada vez que|siempre que|si|al|en cuanto|when|whenever|every time|if|as soon as"
+#: The ones that can come after what to do. «si» and «al» there are nearly always something else.
+_SAID_AFTER = r"cuando|cada vez que|siempre que|en cuanto|when|whenever|every time|as soon as"
 #: How an order starts, for a sentence with no comma: «si cambia un capítulo apunta el plazo».
 _DO = (r"(?:apunt|convi[er]|cre|resum|transcrib|traduc|prepar|avis|orden|imprim|public|archiv|anot|genera|busc|revis|orden|corrig)[a-z]*(?:me|lo|la|los|las|melo|mela)?|"
        r"(?:haz|pon|deja|manda|envia|pasa|saca|lee|guarda|anade|mete|abre|dime|dimelo|lleva|junta|llama|sube|entra|cambia)(?:me|lo|la|los|las|melo|mela)?|"
@@ -103,7 +107,7 @@ def stem(word: str) -> str:
 def overlap(asked: list[str], offered: str) -> float:
     """How many of the words asked are in the offer, the longer ones worth more."""
     have = {stem(w) for w in words_of(offered)}
-    return sum(1.0 + min(0.5, len(w) / 20) for w in dict.fromkeys(asked) if stem(w) in have or any(len(stem(w)) > 4 and h.startswith(stem(w)[:6]) for h in have))
+    return sum((1.0 if stem(w) in have else 0.8) * (1.0 + min(0.5, len(w) / 20)) for w in dict.fromkeys(asked) if stem(w) in have or any(len(stem(w)) > 4 and h.startswith(stem(w)[:6]) for h in have))
 
 
 class Reader:
@@ -123,7 +127,7 @@ class Reader:
         doc = tidy(got["doc"])
         doc["on"] = False
         doc["asked"] = text
-        return {"ok": True, "doc": doc, "how": got["how"], "missing": got["missing"]}
+        return {"ok": True, "doc": doc, "how": got["how"], "missing": got["missing"], "notes": got.get("notes") or []}
 
     # -- without a model ----------------------------------------------------------------------------------------------------------
     def read(self, text: str, lang: str = "es") -> dict[str, Any]:
@@ -133,6 +137,7 @@ class Reader:
             text = text.replace(path, f"ruta{n}x", 1)
         self._folders = folders
         missing: list[str] = []
+        self._notes: list[dict[str, str]] = []
         here = {a.id for a in self.facet.hub.apps}
         for app in (a for floor in HOUSE for _w, _n, apps in floor for a in apps if a not in here):       # an app of the family this Hub does not have
             said = re.search(rf"\s(?:en|de|desde|a|con|in|from|to|with)\s+({app})\b", text, re.I)
@@ -175,7 +180,7 @@ class Reader:
             doc["steps"].append({"do": "order", "text": self._own_words(words.strip(" ,.;"), text, False), "id": f"s{len(doc['steps']) + 1}"})
         self._order(doc)
         doc["name"] = self._name(doc, lang)
-        return {"doc": doc, "missing": missing}
+        return {"doc": doc, "missing": missing, "notes": self._notes}
 
     def _split(self, plain: str) -> tuple[str, str]:
         """The part that says when, and the part that says what to do."""
@@ -183,10 +188,18 @@ class Reader:
         if each:                                                         # «transcribe cada vídeo que grabe»
             return f"cuando {each[5]} {each[3]}", f"{each[1].strip()} {each[6].strip(' ,;')}".strip()
         lead = re.search(rf"(?:^|[,;.] *|\b(?:y|and|pero|but) )(?:quiero que |i want (?:you )?to |que )?({_TRIGGER})\b", plain)
+        behind = re.search(rf"^(.*?\w.*?)\b({_SAID_AFTER})\b", plain) or re.search(r"^((?:me )?(?:avisame|let me know|tell me|notify me|warn me)\W+)(si|if)\b", plain)
+        if behind and (lead is None or behind.start(2) < lead.start(1)):    # «avísame cuando…», «haz una copia cada vez que…»: what to do is said first
+            start, after = behind.start(2), plain[behind.end(2):]
+            stop = re.search(rf"[,;:]|\b(?:y|and)\s+(?:{_DO})\b", after)
+            cut = stop.start() if stop else len(after)
+            rest = plain[:start].rstrip(" ,;.") + " , " + re.sub(r"^(?:y|and)\s+", "", after[cut:].lstrip(" ,:;"))
+            return f"{behind[2]}{after[:cut]}".strip(), rest.strip(" ,")
         if lead:
             start, after = lead.start(1), plain[lead.end(1):]
             stop = re.search(r"[,:;]|\bentonces\b|\bthen\b", after)
-            verb = re.search(rf"(?<!\bse )(?<!\bme )(?<!\bla )(?<!\bel )(?<!\buna )(?<!\bun )\b(?:{_DO})\b", after[8:])
+            verb = next((m for m in re.finditer(rf"(?<!\bse )(?<!\bme )(?<!\bla )(?<!\bel )(?<!\buna )(?<!\bun )\b(?:{_DO})\b", after[8:])
+                         if not (stop and re.search(r"[aei]r(?:se)?$", m[0]))), None)          # «cuando toque revisar la caldera, …»: that is still what happens
             cut = min([m for m in (stop.start() if stop else None, verb.start() + 8 if verb else None) if m is not None], default=len(after))
             rest = plain[:start].rstrip(" ,;.") + " , " + after[cut:].lstrip(" ,:;")
             return f"{lead[1]}{after[:cut]}".strip(), rest.strip(" ,")
@@ -213,7 +226,7 @@ class Reader:
             if things:
                 doc["with"] = things
             return
-        if not head or re.search(r"\b(boton|button|atajo|shortcut)\b|(cuando|when) (te )?(lo )?(pida|diga|i ask|pulse|toque)", head):
+        if not head or re.search(r"\b(boton|button|atajo|shortcut)\b|(cuando|when) (te )?(lo )?(pida|diga|i ask|pulse|toque\b(?! \w+[aei]r\b| un))", head):
             doc["when"] = {"on": "button"}
             kind = self._kind(rest if not head else rest, first=True)
             for name in quoted if kind else ():                          # «un botón que convierta «Consejo de enero» en PDF»
@@ -225,7 +238,8 @@ class Reader:
                 doc["with"] = {"from": "selected", **kind}
             return
         for pattern, event in _EVENT_WORDS:
-            if re.search(pattern, head):
+            matched = re.search(pattern, head)
+            if matched:
                 kept, cond = _AS_THING.get(event, ("", None))
                 holder = next(((a, k, t) for (a, k), t in self.look.materials.registry().kinds.items() if k == kept), None) if kept and self.look.materials else None
                 if holder and doc["steps"] == [] and re.search(r"\w", re.sub(r"\b(avis\w*|dimelo|tell me|let me know)\b", "", rest)):
@@ -234,19 +248,52 @@ class Reader:
                     return
                 doc["when"] = {"on": "event", "type": event}
                 self._saying(head, doc, quoted, "event.data.title")
+                self._unsure(head, [matched[0], *EVENTS.get(event, ()), *(str(c["value"]) for c in doc["only"]), "stock precio price producto product"])
                 return
-        kind = self._kind(head, elsewhere=rest)
+        named = self._apps_in(head)
+        found = said_events.opened(re.sub(rf"^(?:{_TRIGGER})\s+", "", head), {a: [w for w in words_of(self.facet.words().app(a))] or [fold(a)] for a in named}) \
+            or said_events.read(head, here={a.id for a in self.facet.hub.apps}, named=named)
+        if found:
+            doc["when"], doc["only"] = {"on": "event", "type": found["type"]}, [{**c, "value": self._own_words(c["value"], self._text, False)} if c["op"] == "contains" else c for c in found["only"]]
+            self._unsure(head, [found["words"], *(said for name in found["type"].split("|") for said in EVENTS.get(name, ()))])
+            return
+        changes = said_events.CHANGES.search(head)
+        kind = self._kind(head, elsewhere=rest) if changes or said_events.ARRIVES.search(head) and not said_events.WRITTEN.search(head) else None
+        if kind and not overlap(words_of(head), self._called(kind)) and not changes and not said_events.STORES.search(head):
+            kind = None                                                    # only the app was understood, not what happens in it
         if kind:
-            change = "changed" if re.search(r"\b(cambi|modific|edit|actualiz|retoc|corrij|reescrib|chang|updat)", head) else "new"
-            doc["when"] = {"on": "thing", **kind, "change": change}
+            doc["when"] = {"on": "thing", **kind, "change": "changed" if changes else "new"}
             self._saying(head, doc, quoted, "thing.title", kind)
+            self._unsure(head, [*(str(c["value"]) for c in doc["only"]), self._called(kind)])
             return
         best = max(((overlap(words_of(head), es + " " + en + " " + name.replace(".", " ")), name) for name, (es, en) in EVENTS.items()), default=(0.0, ""))
         said = [w for w in words_of(head) if not _HAPPENS.match(w)]             # «cuando termine un entrenamiento»: only the noun tells which
+        if best[1] and said_events.left_over(head, [*EVENTS[best[1]], best[1].replace(".", " "), *(self.facet.words().app(a) for a in self._apps_in(head))], stem, words_of):
+            best = (0.0, "")                                                    # «cuando borre un papel» is not «cuando se archive un papel»
         if best[0] >= 2.0 or said and best[0] >= 1.3 and overlap(said, " ".join([*EVENTS[best[1]], best[1].replace(".", " ")])) >= 1.2 * len(said):
             doc["when"] = {"on": "event", "type": best[1]}
         else:
-            doc["when"] = {"on": "button"}
+            self._notes.append(said_events.nobody_says(self._own_words(re.sub(rf"^(?:{_TRIGGER})\s+", "", head).strip(), self._text, False)))
+
+    def _apps_in(self, text: str) -> set[str]:
+        """The apps a piece of text names."""
+        said = {stem(w) for w in words_of(text)}
+        named = {a.id: self.facet.words().app(a.id) for a in self.facet.hub.apps}
+        own = {a for a, name in named.items() if any(stem(p) in said for p in [*words_of(name.split(" · ")[0]), fold(a)])}
+        return own or {a for a, name in named.items() if any(stem(p) in said for p in words_of(name))}        # «Borges's Hoard · Writer» is not the one meant by Writer
+
+    def _called(self, kind: dict[str, str]) -> str:
+        """Every way of calling a kind of thing: its name in both languages and how people say its type."""
+        words = Words(self.look.materials.registry())
+        own = " ".join(words.kind(kind.get("app", ""), kind.get("kind", ""), kind.get("type", ""), lang) for lang in ("es", "en"))
+        return f"{own} {kind.get('kind', '')} {ALSO.get(fm.split_type(kind['type'])[0], '') if fm.is_type(kind.get('type')) else ''}"
+
+    def _unsure(self, head: str, known: list[str]) -> None:
+        """What was said of it that nothing can check («de Marta») is told, so that it does not look understood."""
+        left = said_events.left_over(re.sub(rf"^(?:{_TRIGGER})\b", "", head), [*known, *(self.facet.words().app(a) + " " + a for a in self._apps_in(head))], stem, words_of)
+        if left:
+            at, end = head.find(left[0]), head.rfind(left[-1]) + len(left[-1])
+            self._notes.append(said_events.any_of_them(self._own_words(head[at:end], self._text, False)))
 
     def _saying(self, head: str, doc: dict[str, Any], quoted: list[str], field: str, kind: Optional[dict[str, str]] = None) -> None:
         said = re.search(r"\b(?:con la palabra|que (?:diga|ponga|contenga|lleve|se llame|incluya|mencione)|llamad[oa]s?|titulad[oa]s?|sobre|que hablen? de|containing|called|named|about|that says?)\s+[«\"“']?([a-z0-9 ]{3,60})", head)
@@ -257,9 +304,8 @@ class Reader:
             field = "thing.text"
         if not value and kind and kind.get("kind"):
             # «cuando guarde una receta en Links»: a recipe is not a kind of Links, so it is what the page has to be about.
-            label = Words(self.look.materials.registry()).kind(kind.get("app", ""), kind["kind"], kind.get("type", ""), "es") if self.look.materials else ""
-            own = {stem(w) for w in words_of(label + " " + ALSO.get(fm.split_type(kind["type"])[0], "") if fm.is_type(kind.get("type")) else label)} | {stem(w) for w in words_of(self.facet.words().app(kind.get("app")))}
-            noun = re.search(r"\b(?:un|una|el|la|a|an|the)\s+(?:nuev[oa]\s+|new\s+)?([a-z]{4,})", head)
+            own = {stem(w) for w in words_of(self._called(kind) if self.look.materials else "")} | {stem(w) for w in words_of(self.facet.words().app(kind.get("app")))}
+            noun = re.search(r"\b(?:un|una|el|la|a|an|the)\s+(?:nuev[oa]\s+|new\s+)?([a-z]{4,})\b(?! de (?:un|una|el|la|los|las|mi)\b| of (?:a|an|the|my)\b)", head)
             if noun and stem(noun[1]) not in own and not any(h.startswith(stem(noun[1])[:5]) for h in own):
                 value = noun[1]
         if value:
@@ -364,6 +410,9 @@ class Reader:
         others = [k for k, t in reg.kinds.items() if fm.split_type(t["type"])[0] == base]
         if app not in named and len(others) > 1 and not titled.get((app, kind)) and not overlap(words, f"{thing['label']['es']} {thing['label']['en']}"):
             return {"type": base}                                        # «una foto»: any picture, of any app
+        said = overlap(words, f"{thing['label']['es']} {thing['label']['en']}")
+        if app not in named and not titled and said and any(k[0] != app and overlap(words, " ".join(reg.kinds[k]["label"].values())) == said and bool(counts.get(k)) == bool(counts.get((app, kind))) for k in others):
+            return {"type": base}                                        # «un personaje», and two apps keep them
         return {"app": app, "kind": kind, "type": thing["type"]}
 
     def _things(self, rest: str) -> Optional[dict[str, Any]]:
@@ -546,7 +595,7 @@ class Reader:
             for app, rows in reg.delivers.items():
                 lines += [f"{app}:{e['id']} | {','.join(app + '/' + k for k in e['from'])} → {', '.join(app + '/' + g['kind'] if g.get('kind') else g['type'] for g in e['gives'])} | {e['does']['es'][:90]}" for e in rows if not e["outside"]]
         lines.append("EVENTS (id | when):")
-        lines += [f"{e['type']} | cuando {e['label']['es']}" for e in self.look.catalogue()["events"] if e["known"]]
+        lines += [f"{e['type']} | cuando {e['label']['es']}" + (f" | event.data.kind: {', '.join(kind for kind, _words in said_events.PAPERS if kind)}; event.data.merchant: who sends it" if e["type"] == "kafka.document.archived" else "") for e in self.look.catalogue()["events"] if e["known"]]
         lines.append("MODES: " + ", ".join(m["id"] for m in self.facet.modes()))
         return "\n".join(lines)
 
@@ -593,6 +642,8 @@ Each step takes what the previous one gives. Do not add steps that were not aske
                 return None
         if doc["when"].get("on") not in ("thing", "event", "time", "button"):
             return None
+        if doc["when"]["on"] == "event" and not all(kind in EVENTS or any(e["type"] == kind for e in self.look.catalogue()["events"]) for kind in str(doc["when"].get("type") or "").split("|")):
+            return None                                                     # an event nobody publishes
         steps, doc["steps"] = doc["steps"], []
         for step in steps:
             if step.get("do") == "make":

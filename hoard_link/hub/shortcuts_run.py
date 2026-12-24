@@ -676,8 +676,11 @@ class Runner:
         notify, held, ctx = self.hub.facet("notify"), run.get("held"), self.context(run)
         if notify is None:
             raise Failed("Los avisos no están disponibles", "Notifications are not available")
-        title = str(actions.render(step.get("title") or "", ctx)).strip() or (held or {}).get("title") or run["name"][self.facet.lang()]
-        res = notify.send(title, str(actions.render(step.get("body") or "", ctx)), app=(held or {}).get("app") or "hub", priority=str(step.get("priority") or "normal"), url=self.link_of(held),
+        data = (run.get("event") or {}).get("data")
+        name, told = run["name"][self.facet.lang()], next((str(data[k]) for k in ("title", "subject", "name", "merchant") if data.get(k)), "") if isinstance(data, dict) else ""
+        title = str(actions.render(step.get("title") or "", ctx)).strip() or (held or {}).get("title") or told or name
+        body = str(actions.render(step.get("body") or "", ctx)) or (name if run.get("event") and title != name else "")            # an event without a thing: at least which one, and why it tells
+        res = notify.send(title, body, app=(held or {}).get("app") or "hub", priority=str(step.get("priority") or "normal"), url=self.link_of(held),
                           group="shortcuts", dedupe_key=f"shortcut:{run['id']}:{entry['id']}", thing=(held or {}).get("uri") or "")
         if not res.get("ok"):
             raise Failed(str(res.get("error") or "No se pudo avisar"), str(res.get("error") or "It could not tell you"))

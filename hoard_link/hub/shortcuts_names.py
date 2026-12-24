@@ -63,6 +63,9 @@ VALUE_WORDS: dict[str, tuple[str, str]] = {
     "app": ("una app", "an app"), "down": ("caída", "down"), "degraded": ("a medias", "degraded"), "up": ("en marcha", "running"), "healthy": ("en marcha", "running"), "running": ("en marcha", "running"),
     "publish": ("publicación", "publication"), "render": ("vídeo", "video"), "video": ("vídeo", "video"), "image": ("imagen", "picture"), "audio": ("audio", "audio"), "failed": ("fallido", "failed"),
     "delivered": ("entregado", "delivered"), "done": ("hecho", "done"), "open": ("abierto", "open"), "closed": ("cerrado", "closed"), "warning": ("aviso", "warning"), "critical": ("grave", "critical"),
+    "invoice": ("factura", "invoice"), "receipt": ("ticket de compra", "receipt"), "bill": ("recibo", "bill"), "contract": ("contrato", "contract"), "insurance": ("seguro", "insurance"), "warranty": ("garantía", "warranty"),
+    "tax": ("impuestos", "tax"), "official": ("notificación oficial", "official letter"), "fine": ("multa", "fine"), "payslip": ("nómina", "payslip"), "bank": ("extracto del banco", "bank statement"), "identity": ("documento de identidad", "identity document"),
+    "manual": ("manual", "manual"),
 }
 #: Tools no app describes among its materials.
 TOOL_WORDS: dict[str, tuple[str, str]] = {
