@@ -11,8 +11,10 @@ export function mount(root) {
   words.setAttribute('aria-label', words.placeholder); files.setAttribute('aria-label', tr('Archivos', 'Files')); files.hidden = true;
   const pick = button(tr('Elegir archivos', 'Choose files'), () => files.click(), 'small');
   files.onchange = () => { pick.textContent = files.files.length ? [...files.files].map(file => file.name).join(', ').slice(0, 60) : tr('Elegir archivos', 'Choose files'); };
+  const photo = input('file', '', {accept: 'image/*'}); photo.setAttribute('capture', 'environment'); photo.hidden = true; photo.setAttribute('aria-label', tr('Foto', 'Photo'));
+  photo.onchange = async () => { const taken = [...photo.files]; photo.value = ''; if (taken.length) await put('', taken); };
   const form = el('form', 'pg-card pg-drop'), send = el('button', 'primary small', tr('Capturar', 'Capture')), record = button(tr('Grabar una nota de voz', 'Record a voice note'), () => voice(record), 'ghost small');
-  form.append(node('label', 'pg-field', words), node('div', 'pg-actions', send, pick, files, navigator.mediaDevices?.getUserMedia && window.MediaRecorder ? record : null));
+  form.append(node('label', 'pg-field', words), node('div', 'pg-actions', send, pick, files, matchMedia('(pointer: coarse)').matches ? button(tr('Hacer una foto', 'Take a photo'), () => photo.click(), 'small') : null, photo, navigator.mediaDevices?.getUserMedia && window.MediaRecorder ? record : null));
   form.onsubmit = async event => {
     event.preventDefault(); send.disabled = true;
     const done = await put(words.value.trim(), [...files.files]);
@@ -114,7 +116,13 @@ export async function load() {
   const signature = JSON.stringify([state, answer.entries, kept.map(one => one.id), tr('es', 'en')]);
   if (signature === was || list.contains(document.activeElement) && ['INPUT', 'SELECT'].includes(document.activeElement.tagName)) return;
   was = signature;
-  list.replaceChildren(...kept.map(queued), ...answer.entries.length ? answer.entries.map(card) : kept.length ? [] : [empty(state === 'waiting' ? tr('No hay nada por colocar.', 'There is nothing to place.') : tr('Nada por aquí.', 'Nothing here.'))]);
+  // What needs no question goes to its place in one press.
+  const clear = state === 'waiting' ? answer.entries.filter(one => one.state === 'waiting' && one.settled && !one.ask && one.places?.length && !one.same) : [];
+  const all = clear.length > 1 ? [node('div', 'pg-actions', button(tr(`Colocar las ${clear.length} que están claras`, `Place the ${clear.length} that are clear`), async () => {
+    const done = await post('/place_many', {ids: clear.map(one => one.id)}); if (!done.ok) return; const ids = (done.entries || []).filter(one => one.state !== 'waiting').map(one => one.id);
+    notice(tr(`${ids.length} en su sitio`, `${ids.length} in their place`), ids.length ? {label: tr('Deshacer', 'Undo'), run: async () => { for (const id of ids) await api(ROUTE + '/undo', {id}); was = ''; await load(); }} : {});
+  }, 'primary small'))] : [];
+  list.replaceChildren(...all, ...kept.map(queued), ...answer.entries.length ? answer.entries.map((entry, i) => card(entry, answer.entries[i + 1])) : kept.length ? [] : [empty(state === 'waiting' ? tr('No hay nada por colocar.', 'There is nothing to place.') : tr('Nada por aquí.', 'Nothing here.'))]);
 }
 async function post(path, body, done, back) {
   const answer = await api(ROUTE + path, body);
@@ -127,7 +135,8 @@ async function place(entry, body = {}) {
   if (answer.ok && kept) notice(tr(`Guardado en ${appName(kept.app_name)}`, `Kept in ${appName(kept.app_name)}`), {label: tr('Deshacer', 'Undo'), run: () => post('/undo', {id: entry.id})});
 }
 
-function card(entry) {
+const photoOf = one => one?.state === 'waiting' && /^image\//.test(one.type || '');
+function card(entry, next) {
   const reading = entry.state === 'reading' || entry.state === 'placing';
   const title = input('text', entry.title, {maxLength: 200}); title.setAttribute('aria-label', tr('Título', 'Title'));
   const waits = entry.state === 'waiting', facts = new Map();
@@ -149,6 +158,7 @@ function card(entry) {
     if (entry.ask) box.append(node('div', 'pg-list', el('b', '', text(entry.ask.text)), node('div', 'pg-actions', (entry.ask.options || []).map(one => button(text(one.label), () => place(entry, {...extra(), choice: one.id, ...(one.arg === 'into' ? {into: one.value} : one.arg ? {args: {[one.arg]: one.value}} : {})}))))));
     box.append(node('div', 'pg-actions', (entry.places || []).map((one, i) => button(text(one.label), () => place(entry, {...extra(), ...picked(), choice: one.id}), i || entry.ask ? 'small' : 'primary small')),
       button(tr('Otro sitio', 'Another place'), () => elsewhere(entry, extra), 'ghost small'), entry.pages?.ids?.length > 1 ? button(tr(`Juntar ${entry.pages.ids.length} páginas`, `Join ${entry.pages.ids.length} pages`), () => post('/join', {ids: entry.pages.ids, wait: 10}), 'ghost small') : null,
+      !(entry.pages?.ids?.length > 1) && photoOf(entry) && photoOf(next) ? button(tr(`Juntar con «${next.title}»`, `Join with “${next.title}”`), () => post('/join', {ids: [next.id, entry.id], wait: 10}, tr('Son un solo papel', 'They are one paper')), 'ghost small') : null,
       entry.joined ? button(tr('Separar las páginas', 'Take the pages apart'), () => post('/join', {id: entry.id, apart: true}), 'ghost small') : null, el('span', 'spacer'),
       button(tr('Descartar', 'Discard'), () => post('/discard', {id: entry.id}, tr('Descartado', 'Discarded'), () => post('/restore', {id: entry.id})), 'ghost small')));
   } else if (entry.state === 'placed') box.append(node('ul', 'pg-lines', entry.placed.map(one => node('li', '', node('div', 'pg-line', el('span', '', `${one.title || entry.title} · ${appName(one.app_name)}${one.auto ? ' · ' + tr('fue solo', 'went on its own') : ''}`), one.uri ? button(tr(`Abrir en ${appName(one.app_name)}`, `Open in ${appName(one.app_name)}`), () => openThing(one.uri, one.title), 'ghost small') : null)))),
