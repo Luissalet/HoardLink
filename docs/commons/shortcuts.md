@@ -78,6 +78,9 @@ one from any page and follows it to its end. In Ctrl K, a sentence that starts w
 `/write {text, save: true}` keeps it switched off and answers with the `url` where it opens. The ones that are a button somewhere are also found by what
 they do, and by voice, through `can_do()` (facet `can`).
 
+The page also calls any tool of an app as a step, with its fields; tries a step for real up to where it is; duplicates a shortcut; and runs and switches
+the procedures of Faustus. A button may be on the Desk (`home`), in Ctrl K (`palette`) or on the phone.
+
 ## Events and tools
 
 `shortcut.ran` (`{shortcut, name, run, ok, state, by, title, result}`) and `shortcut.waiting` (`{shortcut, name, run, state, title,
