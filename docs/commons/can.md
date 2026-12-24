@@ -119,4 +119,4 @@ The Hub finds `<kind>_delete` by itself; an app that deletes in another way says
 - **Ctrl K**, in every app (`gestures.js`): what the sentence asks for comes first and Enter starts it (words that only name something ask for it:
   the thing goes first and what can be done with it after); with something
   selected, what can be done with it in groups by what one gets.
-- **What can be done** (`#hub/can`, in Automation): the same with a sentence, what is new to try where it is told, and everything there is.
+- **What can be done** (`#hub/can?q=`, in Automation): the same with a sentence, what is new to try where it is told, and everything there is, by what it is for, each with the last thing of the person that fits.
