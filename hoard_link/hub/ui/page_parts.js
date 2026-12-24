@@ -9,7 +9,7 @@ export const tr = (spanish, english) => es() ? spanish : english;
 export const text = value => value && typeof value === 'object' ? String((es() ? value.es : value.en) || value.en || value.es || '') : String(value ?? '');
 export const many = (n, one, more, oneEn, moreEn) => `${n} ${n === 1 ? tr(one, oneEn) : tr(more, moreEn)}`;
 export const appName = name => String(name || '').replace(/['’]s Hoard$| Hoard$/, '');
-export const said = answer => text(answer?.error) || tr('No se ha podido hacer.', 'It could not be done.');
+export const said = answer => answer?.code === 'offline' ? tr('Sin conexión, y esto no se había guardado aquí.', 'No connection, and this was not kept here.') : text(answer?.error) || tr('No se ha podido hacer.', 'It could not be done.');
 
 export function when(value) {
   if (value === null || value === undefined || value === '') return '';

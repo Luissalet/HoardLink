@@ -30,9 +30,10 @@ export function mount(root) {
   form.append(words, add);
   form.onsubmit = async event => {
     event.preventDefault(); add.disabled = true;
-    const read = await api(ROUTE + '/parse', {text: words.value.trim()});
+    const read = await api(ROUTE + '/parse', {text: words.value.trim()}).catch(() => null);
     add.disabled = false;
-    if (!read.ok) { notice(said(read), {bad: true}); return; }
+    if (away(read)) { create({title: words.value.trim(), start: S.today || dayOf(new Date()), places: []}); words.value = ''; return; }      // nobody to read the sentence: its fields are filled in by hand, and it is sent later
+    if (!read?.ok) { notice(said(read), {bad: true}); return; }
     words.value = '';
     create(read);
   };
@@ -90,6 +91,7 @@ function paint() {
   }
   sheet.replaceChildren(S.view === 'month' && matchMedia('(min-width: 721px)').matches ? grid(from, days) : byDay(from, to, days));
 }
+const away = answer => !answer?.ok && Boolean(window.hoardOffline) && !window.hoardOffline.online;
 const named = (made, label) => { made.setAttribute('aria-label', label); return made; };
 const free = day => text(S.holidays[day]?.name || S.holidays[day]);
 
@@ -146,13 +148,13 @@ function create(read) {
   dialog(tr('Apuntar en la agenda', 'Write down in the agenda'), async (body, close) => {
     const title = input('text', read.title, {required: true, maxLength: 300}), at = moment(read.start || S.today, read.end, Boolean(read.all_day) || !(read.start || '').includes('T') && Boolean(read.title));
     const place = input('text', read.place || ''), notes = input('textarea', '');
-    const places = read.places || (await api(ROUTE + '/parse', {text: tr('cita mañana', 'appointment tomorrow')})).places || [];
+    const places = read.places || (await api(ROUTE + '/parse', {text: tr('cita mañana', 'appointment tomorrow')}).catch(() => null))?.places || [];
     const where = choice(tr('Dónde se guarda', 'Where it is kept'), places.map(one => [one.id, text(one.label)]), read.where || places[0]?.id || '', () => {});
     const rules = REPEATS.map(([id, es, en]) => [id, tr(es, en)]); if (read.rule && !rules.some(([id]) => id === read.rule)) rules.push([read.rule, text(read.repeats) || read.rule]);
     const rule = choice(tr('Se repite', 'Repeats'), rules, read.rule || '', () => {});
     const form = el('form', 'pg-list'), save = el('button', 'primary small', tr('Guardar', 'Save'));
     const wide = made => { made.classList.add('wide'); return made; };
-    form.append(node('div', 'pg-fields', wide(field(tr('Qué', 'What'), title)), at.fields, field(tr('Se repite', 'Repeats'), rule), field(tr('Lugar', 'Place'), place), field(tr('Dónde se guarda', 'Where it is kept'), where), wide(field(tr('Notas', 'Notes'), notes))),
+    form.append(node('div', 'pg-fields', wide(field(tr('Qué', 'What'), title)), at.fields, field(tr('Se repite', 'Repeats'), rule), field(tr('Lugar', 'Place'), place), places.length ? field(tr('Dónde se guarda', 'Where it is kept'), where) : null, wide(field(tr('Notas', 'Notes'), notes))),
       (read.clash || []).length ? el('p', 'hint', tr('A esa hora ya hay: ', 'At that time there is already: ') + read.clash.map(one => one.title).join(', ')) : '', node('div', 'pg-actions', save, button(tr('Cancelar', 'Cancel'), close, 'ghost small')));
     form.onsubmit = async event => {
       event.preventDefault(); save.disabled = true;
