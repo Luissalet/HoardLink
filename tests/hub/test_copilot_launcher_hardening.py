@@ -69,7 +69,7 @@ def test_launcher_works_under_strict_csp_guard_and_csrf_header():
             seen = _serve(page, _page())
             page.goto('http://strict.test/')
             toggle = page.get_by_role('button', name='Faustus', exact=True)
-            assert toggle.evaluate('(b)=>getComputedStyle(b).width') == '36px'
+            assert toggle.evaluate('(b)=>getComputedStyle(b).width') == '48px'
             toggle.click()
             status = None
             for _ in range(50):   # polling by hand: wait_for_function needs eval, which the CSP refuses
