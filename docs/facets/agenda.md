@@ -62,8 +62,19 @@ date and which reserved stretch could move. Every half hour the plan is checked 
 
 ## The page
 
-Inbox, **Agenda** (`#hub/today`): `agenda_page.js`. A list, a week or a month; a phrase to write something down, with what was understood
-before keeping it; each thing opens in its app, moves, is finished, changed or removed there, with its way back; free time to reserve for
-it; calendars from a file or an address, subscriptions for the phone, hours and holidays. The browser never converts a zone: it draws
-`wall`.
+Inbox, **Agenda** (`#hub/today?v=&d=&i=&new=`): `agenda_page.js`. A phrase to write something down, with what was understood before keeping it, and five
+views:
 
+- **List**, **Week** and **Month**. In the month a thing is taken to another day and keeps its hour.
+- **Hours** (`agenda_hours.js`): a week, three days on a phone. A thing is taken to another hour or day, or by its lower edge to end at another time; an
+  empty stretch is drawn to write something there. On a phone it is held a moment first; with the keyboard, Shift and an arrow. What cannot be moved
+  offers to reserve that time instead. One of a repetition asks which ones.
+- **To do**: what has a date and is not done, overdue first, with what does not fit before its date and what could move to make room. What a thing takes
+  is remembered (`/lasts`).
+
+Each thing opens in its app, is moved, finished, changed or removed there, with its way back. **What is shown** hides apps and reads them again; during a trip
+the hours can be the ones of home. **Calendars and hours** (`agenda_share.js`): calendars from a file or an address, with whether they take the person's time;
+subscriptions with their code for the phone, what they carry, their `.ics` and opening them at home and away; the hours of each part of life, the zone and the holidays.
+
+On a phone the coming nine weeks are read ahead and what is changed without a connection is drawn until it is sent (`agenda_away.js`). The browser never
+converts a zone: it draws `wall`.

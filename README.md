@@ -43,7 +43,7 @@ Hoard Hub is the centre of the Hoard family of local apps: it gathers your thing
 **See and tell**
 - System, What is going on: which app is working now, who has the model, how the machines are, who asks what of whom and what was happening at any hour ([live map](docs/facets/live-map.md)).
 - Screens: what each monitor shows in each mode ([screens](docs/facets/screens.md)).
-- Inbox, Agenda: the dates of every app in a list, a week or a month. Write one as a sentence, find free time or bring a calendar in; moving a deadline changes it in its app, a phone can subscribe to it ([calendar](docs/facets/agenda.md)).
+- Inbox, Agenda: the dates of every app in a list, by hours, a week, a month or as what is left to do. Drag one to another hour or day, write one as a sentence, find free time or bring a calendar in; moving a deadline changes it in its app, a phone can subscribe to it with a code ([calendar](docs/facets/agenda.md)).
 - The yearbook: a year, a month or a project told with your things, on screen and in PDF, from the calendar ([yearbook](docs/YEARBOOK.md)).
 - Mini apps Faustus makes from a sentence, in their own window ([mini apps](docs/facets/miniapps.md)), and one list to listen to ([listen](docs/facets/listen.md)).
 

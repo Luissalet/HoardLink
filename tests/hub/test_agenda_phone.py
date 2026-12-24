@@ -97,3 +97,23 @@ def test_without_a_connection_it_is_read_and_changed(phone):
     assert book["Llamar al hotel"] == "2026-12-29T18:00" and book["Comprar un adaptador"].startswith("2026-12-22")
     page.get_by_text("Llamar al hotel").first.wait_for()
     assert page.evaluate("hoardOffline.waiting()") == [] and page.errors == []
+
+
+def test_weeks_never_seen_are_there_without_a_connection(phone):
+    page, _hub, _apps, line = phone
+    page.wait_for_function("navigator.serviceWorker.controller", timeout=60000)
+    page.reload()                                                                  # with its worker, the page reads the coming weeks
+    assert wait_for(lambda: page.evaluate("window.hoardOffline ? hoardOffline.last('agenda:ahead:personal').then(row => !!row) : false"), timeout=30, step=0.5)
+    line.up = False
+    page.goto(page.url.split("#")[0] + "#hub/today?v=hours&d=2027-01-12")
+    page.locator(".pg-hours-item", has_text="Entrevista").first.wait_for()
+    page.get_by_text("Guardado hasta el").first.wait_for()
+    page.goto(page.url.split("#")[0] + "#hub/today?v=list&d=2026-12-26")
+    row = _row(page, "Renovar el seguro")
+    row.get_by_role("link").tap()
+    page.locator("dialog[open]").get_by_role("button", name="Una semana más").tap()
+    _row(page, "Renovar el seguro").get_by_text("sin enviar").wait_for()           # drawn where it goes, and said that it waits
+    line.up = True
+    assert wait_for(lambda: page.evaluate("hoardOffline.flush().then(r => r.ok)"), timeout=30, step=0.5)
+    assert wait_for(lambda: _apps["kafka"].row("kafka:deadline:2")["start"] == "2027-01-02")
+    assert page.errors == []
