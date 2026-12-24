@@ -5,7 +5,8 @@ into pieces, works out which app makes each and out of what, makes them on its o
 person, who keeps, discards or says «not like that: older».
 
 The Agora's production orders ([ORDERS.md](../ORDERS.md)) are the ones agents work on by claiming jobs. Both live in the
-Orders page.
+Orders page: these in **Orders to the apps** (`#hub/app_orders`, `ui/app_orders_page.js`), with the usual ones to start from, things of the person put in front,
+and each piece beside its earlier version. `#orders/new?words=&u=` and `#orders/<id>` lead there.
 
 Code: `hoard_link/hub/orders.py` (store, routes, tools), `order_words.py` (reading the sentence), `order_plan.py` (the plan),
 `order_run.py` (the crew), `order_checks.py` (looking at a piece), `order_kinds.py` (the usual orders). State:

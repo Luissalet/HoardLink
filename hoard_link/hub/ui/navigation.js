@@ -530,6 +530,7 @@
   function fromLocation() {
     // Addresses that the notices, the tools and the shell give for a page that has another one here.
     const moved = {'#map': '#hub/map', '#mesa': '#hub/desk', '#agenda': '#hub/today', '#capture': '#hub/capture'}[location.hash.split('?')[0]]
+      || (/^#orders(\/|$)/.test(location.hash) ? '#hub/app_orders' + location.hash.replace(/^#orders\/?(new)?/, '').replace(/^([^?/]+).*/, '?id=$1') : '')
       || (/^#hub\/apps\?versions?=/.test(location.hash) ? '#hub/yesterday?' + location.hash.split('?')[1].replace(/^version=/, 'app=') : '');
     if (moved) history.replaceState(null, '', moved);
     const match = /^#hub\/([a-z_]+)(?:\?.*)?$/.exec(location.hash);   // #hub/search?q=… keeps its own state
