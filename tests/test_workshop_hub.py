@@ -327,8 +327,10 @@ def test_the_page_says_everything_in_both_languages_and_stands_next_to_the_machi
     assert "H.register('workshop'" in js and WorkshopFacet.ui_scripts == ("workshop.js",)
     for state in ("waiting", "preparing", "working", "collecting", "delivered", "conflict", "tests_failed", "kept", "discarded", "stopped", "failed"):
         assert f"{state}: " in js, state
-    machine = re.search(r"\['Máquina', 'Machine'\], \[([^\]]*)\]", (ui / "navigation.js").read_text(encoding="utf-8"))
-    assert machine and "'workshop'" in machine[1]
+    menu = (ui / "navigation.js").read_text(encoding="utf-8")
+    groups = dict(re.findall(r"id: '(\w+)', label:[^\n]*?facets: \[([^\]]*)\]", menu))
+    assert "'resources'" in groups["system"] and not any("'workshop'" in g for name, g in groups.items() if name != "system")
+    assert "group.id==='system'" in menu                    # what no group names stands in System, with the machines
 
 
 def test_an_agent_reports_through_a_tool(shell, prometheus):  # noqa: F811
