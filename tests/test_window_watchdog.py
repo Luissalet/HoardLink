@@ -260,7 +260,7 @@ class ScopeTests(unittest.TestCase):
                 self.assertEqual(json.loads(record.read_text(encoding="utf-8")), root)
                 return child
 
-            with patch("ctypes.WinDLL", return_value=kernel), \
+            with patch("ctypes.WinDLL", return_value=kernel, create=True), \
                  patch("subprocess.Popen", side_effect=start) as launch, \
                  patch.dict(os.environ, {"HOARD_NW_MEMBERSHIP_DIR": str(directory)}), \
                  patch.object(sys, "argv", helper[1:]), patch.object(sys, "orig_argv", helper):
