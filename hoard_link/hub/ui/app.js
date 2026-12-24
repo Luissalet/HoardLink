@@ -574,7 +574,7 @@
   window.hubAppFolder = (appId) => api(`/api/apps/${encodeURIComponent(appId)}/folder`, {}).then((r) => { if (!r.ok) toast(r.error, "err"); });
   window.hubFaustus = (action) => runFaustus(action);
   window.hubToast = (msg, kind, detail, action) => toast(msg, kind, detail, action);
-  window.hubBatch = (action) => runBatch(action);
+  window.hubBatch = (action, asked) => runBatch(action, asked);
   window.hubSnapshot = () => snapshot;
   window.hubRefresh = () => refresh();
   window.hubLang = () => lang;
@@ -861,9 +861,9 @@
   $("#btn-rescan").onclick = async () => { const r = await api("/api/apps/rescan", {}); toast(`${t("rescan")}: ${catalogApps(r.apps || []).length} apps`, "ok"); await refresh(); await refreshBackends(true); };
   // Captured once: the page heading holds these buttons only while Applications is shown.
   const startAllButton = $("#btn-start-all"), stopAllButton = $("#btn-stop-all");
-  async function runBatch(action) {
+  async function runBatch(action, asked = false) {   // `asked`: whoever calls has already put the question
     if (batchBusy || (action === "start" && faustusPending.size)) return;
-    if (action === "stop" && !confirm(t("stop_all_confirm"))) return;
+    if (action === "stop" && !asked && !confirm(t("stop_all_confirm"))) return;
     batchBusy = true;
     const start = startAllButton, stop = stopAllButton;
     start.disabled = stop.disabled = true;

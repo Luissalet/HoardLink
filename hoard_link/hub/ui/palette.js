@@ -150,7 +150,7 @@
     const out = [];
     const add = (id, title, detail, run, extra = {}) => out.push({id, mode: 'actions', group: tr('Hub', 'Hub'), title, detail, run, keywords: '', ...extra});
     add('all:start', tr('Arrancar todas las aplicaciones', 'Start all applications'), tr('Las que se pueden arrancar solas', 'The ones that can start on their own'), () => window.hubBatch?.('start'));
-    add('all:stop', tr('Parar todas las aplicaciones', 'Stop all applications'), tr('También Faustus y los servicios', 'Faustus and services too'), () => window.hubBatch?.('stop'),
+    add('all:stop', tr('Parar todas las aplicaciones', 'Stop all applications'), tr('También Faustus y los servicios', 'Faustus and services too'), () => window.hubBatch?.('stop', true),
       {danger: true, confirm: tr('¿Parar todas las aplicaciones, Faustus y los servicios?', 'Stop every application, Faustus and the services?')});
     add('all:rescan', tr('Volver a leer el catálogo', 'Rescan the catalogue'), tr('Busca apps nuevas en las carpetas', 'Look for new apps in the folders'), () => $('#btn-rescan')?.click());
     add('memory:panel', tr('Abrir el panel de la memoria central', 'Open the central memory panel'), tr('De dónde lee cada app, refrescos y vectores', 'Where each app reads from, refreshes and vectors'),
