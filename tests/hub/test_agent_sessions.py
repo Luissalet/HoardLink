@@ -256,7 +256,7 @@ def test_the_page_script_is_served_and_listed(family):
     import urllib.request
     with urllib.request.urlopen(url + "/ui/agent_sessions.js", timeout=10) as resp:
         text = resp.read().decode("utf-8")
-    assert 'H.register("agent_sessions"' in text and "Deshacer sesión" in text and "Permisos de agentes" in text
+    assert 'H.register("agent_sessions"' in text and "Deshacer sesión" in text and "Sesiones de agente" in text
     assert "innerHTML" not in text                                                    # every string goes in through textContent
     node = shutil.which("node")
     if node:

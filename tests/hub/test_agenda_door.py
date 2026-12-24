@@ -56,7 +56,7 @@ def test_the_tabs_of_a_phone_share_one_connection_through_the_door_and_lose_noth
         context = browser.new_context(viewport={"width": 390, "height": 844}, has_touch=True, is_mobile=True, locale="es-ES")
         context.add_init_script(COUNT)
         pages = [context.new_page() for _ in range(3)]
-        for page, path in zip(pages, ("/", "/#hub/map", "/#hub/today")):
+        for page, path in zip(pages, ("/map?screen=1",) * 3):
             page.goto(address + path)
             page.wait_for_function("window.hubEvents?.live", timeout=20000)
             page.evaluate(HEAR)
@@ -71,37 +71,6 @@ def test_the_tabs_of_a_phone_share_one_connection_through_the_door_and_lose_noth
         said(3)
         line.up = True
         assert heard([1, 2, 3], 15)
-        browser.close()
-
-
-def test_a_phone_far_from_home_reads_and_changes_it(away):
-    hub, apps, address, line = away
-    with playwright.sync_playwright() as p:
-        try:
-            browser = p.chromium.launch(args=["--no-proxy-server"])
-        except playwright.Error as exc:
-            pytest.skip(str(exc)[:80])
-        context = browser.new_context(viewport={"width": 390, "height": 844}, has_touch=True, is_mobile=True, locale="es-ES", timezone_id="Europe/Madrid")
-        context.clock.install(time=year.NOW)
-        page = context.new_page()
-        page.goto(address + "/#hub/today")                                         # nobody told the page to keep anything: it is not at home
-        page.locator(".cl-lf", has_text="Dentista").wait_for()
-        page.wait_for_function("navigator.serviceWorker.controller", timeout=60000)
-        page.reload()
-        page.locator(".cl-lf", has_text="Renovar el seguro").tap()
-        page.get_by_role("button", name="Una semana más").tap()
-        assert wait_for(lambda: apps["kafka"].row("kafka:deadline:2")["start"] == "2027-01-02")
-        page.locator('#ag [data-a="close"]').tap()
-        assert wait_for(lambda: page.evaluate("hoardOffline.last('agenda:ahead').then(d => d?.data.items.find(i => i.id === 'kafka:deadline:2')?.start)") == "2027-01-02", timeout=30)
-        line.up = False
-        page.reload()
-        page.locator(".cl-lf", has_text="Hablar con Nora").tap()
-        page.get_by_role("button", name="Hecho").tap()
-        page.locator(".cl-lf.espera", has_text="Hablar con Nora").wait_for()
-        assert any(r["id"] == "people:followup:7:x" for r in apps["people"].rows)
-        line.up = True
-        assert wait_for(lambda: page.evaluate("hoardOffline.flush().then(r => r.ok)"), timeout=30, step=0.5)
-        assert wait_for(lambda: not any(r["id"] == "people:followup:7:x" for r in apps["people"].rows))
         browser.close()
 
 

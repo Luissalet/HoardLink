@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import time
 import urllib.error
 import urllib.request
 
@@ -26,8 +27,8 @@ def house(family):  # noqa: F811
     """An article with a presentation made from it, that then changed; it is embedded in another deck and has changes proposed."""
     add, new_hub = family
     reader, slides = add("reader", READER), _slides(add)
-    reader.put("article", "1", "Café de altura", "# Café\n\nTexto")
-    slides.put("deck", "9", "Consejo de enero", "x")
+    reader.put("article", "1", "Café de altura", "# Café\n\nTexto", updated=_ago(5))
+    slides.put("deck", "9", "Consejo de enero", "x", updated=_ago(5))
     hub = new_hub()
     materials = hub.facet("materials")
     materials.refresh_all()
@@ -42,8 +43,12 @@ def house(family):  # noqa: F811
 
 
 def _change(hub):
-    hub.reader.put("article", "1", "Café de altura", "# Café\n\nOtro texto", updated="2026-12-21T11:00:00Z")
+    hub.reader.put("article", "1", "Café de altura", "# Café\n\nOtro texto", updated=_ago(2))
     hub.facet("materials").refresh("reader")
+
+
+def _ago(hours):
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - 3600 * hours))
 
 
 def _full(hub):
@@ -55,6 +60,7 @@ def _full(hub):
 
 def test_the_hub_says_which_parts_there_are(house):
     hub, margin = house, house.facet("margin")
+    hub.facet("coming_back").place = lambda uri: {"last": None, "days": 0, "left": []}       # nothing was left half way yet
     assert margin.of("hoard://reader/article/77")["sections"] == [] and margin.of("nada")["reason"] == "bad_uri"
     assert [(s["id"], s["uris"]) for s in margin.of(ARTICLE)["sections"]] == [("made", [hub.deck])]
     assert [(s["id"], s["uris"]) for s in margin.of(hub.deck)["sections"]] == [("from", [ARTICLE])]
@@ -93,7 +99,7 @@ def test_where_any_thing_comes_from_and_what_came_out_of_it(house):
     assert behind["behind"] == 1 and behind["made"][0]["why"][0]["text"]["es"] == "Ha cambiado desde entonces" and behind["made"][0]["can_redo"] is True
     # it is fine as it is: measured against what there is now
     assert world.accept({"uri": hub.deck})["ok"] is True and world.from_made(hub.deck)["state"] == "ok"
-    hub.reader.put("article", "1", "Café de altura", "# Café\n\nY otro", updated="2026-12-21T12:00:00Z")
+    hub.reader.put("article", "1", "Café de altura", "# Café\n\nY otro", updated=_ago(1))
     hub.facet("materials").refresh("reader")
     again = tools.call(hub, "hub_world_redo", {"uri": hub.deck})
     assert again["state"] == "done"

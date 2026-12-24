@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from ._hub_fakes import make_hub, serve, turn_language
+from ._hub_fakes import make_hub, serve
 from .test_agora_checkpoints import evidence_path
 
 
@@ -40,7 +40,7 @@ def test_agora_conversation_actions_follow_language(tmp_path, width, height):
                     ("en", "+ New task", "+ New thread", "Manage space", "← Back"),
                 )):
                     if index:
-                        turn_language(page, width)
+                        page.locator("#btn-lang").click()
                     expect(page.locator("html")).to_have_attribute("lang", lang)
                     expect(message).to_be_visible()
                     expect(tab.locator(".tab-tools button").nth(0)).to_have_text(task)
@@ -101,8 +101,7 @@ def test_agora_tab_unread_filters_keyboard_errors_and_layout(tmp_path, width, he
                 side_by_side = tab.locator(".ag-wrap").is_visible()
                 assert not side_by_side
                 assert page.locator('#family-body').evaluate("e => getComputedStyle(e).maxHeight") == 'none'
-                # the page scrolls, never a box inside it
-                assert page.locator('.ag-msgs').evaluate("e => e.scrollHeight <= e.clientHeight + 1")
+                assert page.locator('.ag-msgs').evaluate("e => getComputedStyle(e).overflowY") == 'visible'
                 assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
                 page.screenshot(path=str(evidence_path(tmp_path, f"agora-ui-detail-{width}.png")), full_page=False)
                 # reading it cleared the count in the list (visible beside it on wide screens, after Back on narrow ones)

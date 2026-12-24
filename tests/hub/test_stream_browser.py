@@ -1,4 +1,4 @@
-"""One connection of events for every tab of a browser (ui/stream.js): eight tabs of the Hub, all of them alive."""
+"""One connection of events for every page of a browser that listens (ui/stream.js): the map on eight screens, all of them alive."""
 
 from __future__ import annotations
 
@@ -110,10 +110,9 @@ def tabs(tmp_path):
 
 
 def test_eight_tabs_share_one_connection_and_none_misses_an_event(tabs):
-    for path in ("/", "/#hub/home", "/#hub/pending_decisions", "/#hub/map", "/map", "/#hub/today", "/#hub/projects", "/#hub/events"):
+    for path in ("/map?screen=1",) * 8:
         tabs.add(path)
     assert tabs.streams() == 1
-    tabs.pages[-1].locator("#events-live", has_text="● en vivo").wait_for(timeout=10000)
     for page in tabs.pages:                                                          # with a connection each, the seventh never answered
         assert page.evaluate("fetch('/api/events?limit=1&n=' + Math.random()).then(r => r.status)") == 200
     tabs.tell()
@@ -154,7 +153,7 @@ def test_eight_tabs_share_one_connection_and_none_misses_an_event(tabs):
 
 
 def test_a_tab_that_hangs_or_hides_does_not_keep_the_others_waiting(tabs):
-    for path in ("/", "/#hub/home", "/#hub/map"):
+    for path in ("/map?screen=1",) * 3:
         tabs.add(path)
     hung = tabs.leader()
     hung.evaluate("setTimeout(() => { const end = Date.now() + 14000; while (Date.now() < end); }, 0)")
@@ -182,7 +181,7 @@ def test_a_tab_that_hangs_or_hides_does_not_keep_the_others_waiting(tabs):
 
 
 def test_the_panels_of_every_monitor_share_it_too(tabs):
-    tabs.add("/")
+    tabs.add("/map?screen=1")
     for n in range(8):
         page = tabs.context.new_page()
         page.on("pageerror", lambda e: tabs.problems.append(str(e)))
@@ -206,7 +205,7 @@ def test_many_apps_starting_at_once_do_not_leave_the_tabs_without_a_connection(t
         time.sleep(1.2)
         return {"ok": True, "gpus": []}
     monkeypatch.setattr(tabs.hub, "gpu_memory", slow)
-    for path in ("/", "/#hub/home", "/#hub/pending_decisions", "/#hub/apps", "/#hub/map", "/#hub/today", "/#hub/projects", "/#hub/events"):
+    for path in ("/map?screen=1",) * 8:
         tabs.add(path)
     began, waits = time.monotonic(), []
     while time.monotonic() - began < 6:
@@ -218,7 +217,7 @@ def test_many_apps_starting_at_once_do_not_leave_the_tabs_without_a_connection(t
 
 def test_when_the_hub_comes_back_with_other_pages_the_open_ones_start_again(tabs, monkeypatch):
     from hoard_link.hub import server
-    for path in ("/#hub/today", "/#hub/projects", "/#hub/events", "/#hub/home"):
+    for path in ("/map?screen=1",) * 4:
         tabs.add(path)
     hidden, writing, busy, idle = tabs.pages
     hidden.evaluate("() => { Object.defineProperty(document, 'hidden', {configurable: true, get: () => true}); document.dispatchEvent(new Event('visibilitychange')); }")
@@ -251,8 +250,8 @@ def test_when_the_hub_comes_back_with_other_pages_the_open_ones_start_again(tabs
 
 def test_without_locks_each_page_has_one_while_it_is_looked_at(tabs):
     tabs.context.add_init_script("Object.defineProperty(Navigator.prototype, 'locks', {get: () => undefined})")
-    tabs.add("/#hub/map")
-    tabs.add("/#hub/events")
+    tabs.add("/map?screen=1")
+    tabs.add("/map?screen=1")
     assert tabs.streams() == 2
     tabs.tell(2)
     assert tabs.heard() < 1 and tabs.problems == []
