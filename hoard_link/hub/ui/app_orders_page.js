@@ -14,7 +14,7 @@ export function mount(root) {
   form.onsubmit = event => { event.preventDefault(); plan({}); };
   const old = input('checkbox', archived); old.onchange = () => { archived = old.checked; was = ''; load(); };
   root.replaceChildren(form, planBox, node('div', 'tab-tools', node('label', 'pg-check', old, tr('Ver también los archivados', 'Show the archived ones too'))), list);
-  load(); keep(root, load, 4);
+  keep(root, load, 4);
 }
 /** What would be made, by which app, and what it asks first. Nothing starts until it is ordered. */
 async function plan(answers, drop = []) {

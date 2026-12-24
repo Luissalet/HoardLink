@@ -8,7 +8,7 @@ let now = null, apps = null, model = null, before = null, was = '', data = null;
 export function mount(root) {
   now = el('div', 'pg-section'); model = el('div', 'pg-section'); apps = el('div', 'pg-section'); before = el('div', 'pg-section'); was = '';
   root.replaceChildren(now, model, apps, before);
-  past(); load(); keep(root, load, 5);
+  past(); keep(root, load, 5);
 }
 const nameOf = id => id === 'you' ? tr('Tú', 'You') : id === 'hub' ? 'Hub' : id === 'model' ? tr('El modelo', 'The model') : id === 'agora' ? tr('Ágora', 'Agora') : id === 'faustus' ? 'Faustus' : data?.places[id]?.name || id;
 export async function load() {

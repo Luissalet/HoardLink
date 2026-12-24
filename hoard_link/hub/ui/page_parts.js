@@ -181,4 +181,5 @@ export function keep(root, load, seconds) {
   const timer = setInterval(() => { if (!root.isConnected) { clearInterval(timer); document.removeEventListener('visibilitychange', back); } else if (shown()) load(); }, seconds * 1000);
   const back = () => { if (shown()) load(); };
   document.addEventListener('visibilitychange', back);
+  load();
 }

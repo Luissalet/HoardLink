@@ -241,7 +241,6 @@ export function mountProposals(root, count) {
     paintTools();
     count?.(state.view === 'ready' && !state.app ? rows.length : null);
   }
-  load();
   keep(root, load, 10);
   const relabel = () => { if (!root.isConnected) { bus.removeEventListener('lang', relabel); return; } delete tools.dataset.was; load(); };
   bus.addEventListener('lang', relabel);

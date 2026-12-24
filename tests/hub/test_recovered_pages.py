@@ -53,3 +53,26 @@ def test_every_page_opens_and_fits_a_phone(tmp_path):
         server.shutdown()
         server.server_close()
         hub.close()
+
+
+def test_a_page_opened_by_its_address_reads_its_data_at_once(tmp_path):
+    api = pytest.importorskip("playwright.sync_api")
+    hub = make_hub(tmp_path)
+    server = serve(hub)
+    try:
+        with api.sync_playwright() as p:
+            try:
+                browser = p.chromium.launch(headless=True)
+            except api.Error as error:
+                pytest.skip(f"no browser: {error}")
+            for route in ("changes", "capture", "shortcuts"):
+                page = browser.new_page(locale="es-ES")
+                page.goto(ui_url(hub, f"/#hub/{route}"))
+                page.wait_for_function("id => { const at = document.getElementById(id); return at && at.innerText.trim().length > 20 && !at.innerText.includes('Cargando'); }",
+                                       arg=f"tab-{route}", timeout=4500)
+                page.close()
+            browser.close()
+    finally:
+        server.shutdown()
+        server.server_close()
+        hub.close()
