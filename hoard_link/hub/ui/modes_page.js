@@ -5,13 +5,14 @@ let list = null, data = null, was = '';
 export function mount(root) {
   list = el('div', 'pg-list'); was = '';
   root.replaceChildren(node('div', 'tab-tools', button(tr('Nuevo modo', 'New mode'), () => edit(null), 'primary small')), list);
-  load(); keep(root, load, 5);
+  keep(root, load, 5);
 }
+const shown = id => id.charAt(0).toUpperCase() + id.slice(1);   // an app that is not here is known by its id
 async function read() {
   const answer = await api('/api/modes').catch(() => null);
   if (!answer?.ok) return answer;
   const known = new Map((window.hubApplications?.() || []).map(app => [app.id, app.name]));
-  data = {...answer, apps: answer.apps.map(id => ({id, name: known.get(id) || id}))};
+  data = {...answer, apps: answer.apps.map(id => ({id, name: known.get(id) || shown(id)}))};
   return answer;
 }
 export async function load() {
@@ -28,7 +29,7 @@ export async function pick(id) {
   if (id === 'todo') await set(id); else await enter(mode);
   if (data.active === id) notice(id === 'todo' ? tr('Sin modo', 'No mode') : tr(`Modo ${text(mode.name)}`, `Mode ${text(mode.name)}`));
 }
-const names = ids => ids.map(id => id === '*' ? tr('todas las demás', 'all the others') : data.apps.find(app => app.id === id)?.name || id).join(', ');
+const names = ids => ids.map(id => id === '*' ? tr('todas las demás', 'all the others') : data.apps.find(app => app.id === id)?.name || shown(id)).join(', ');
 function facts(mode) {
   const who = {all: tr('Interrumpe cualquiera', 'Anyone may interrupt'), none: tr('No interrumpe nadie', 'Nobody may interrupt'), apps: tr('Solo interrumpen: ', 'Only these interrupt: ') + [names(mode.interrupt.apps), ...mode.interrupt.topics.map(id => text(data.topics.find(topic => topic.id === id)?.name) || id)].filter(Boolean).join(', ')}[mode.interrupt.who];
   return [mode.apps.open.length ? tr('Abre: ', 'Opens: ') + names(mode.apps.open) : '', mode.apps.prepare.length ? tr('Arranca: ', 'Starts: ') + names(mode.apps.prepare) : '', mode.apps.sleep.length ? tr('Para: ', 'Stops: ') + names(mode.apps.sleep) : '', who].filter(Boolean);

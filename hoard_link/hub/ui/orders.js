@@ -379,7 +379,7 @@
 
   function planTable(order) {
     const plan = (order.plan || []).filter(j => !j.removed);
-    if (!plan.length) return el("p", "ord-muted", tr("Aún sin plan: quien dirige lo compone con hub_agora_plan_set.", "No plan yet: whoever leads composes it with hub_agora_plan_set."));
+    if (!plan.length) return el("p", "ord-muted", tr("Aún sin plan: lo compone quien dirige.", "No plan yet: whoever leads composes it."));
     const titleOf = Object.fromEntries(plan.map(j => [j.task_id, j.task?.title || "#" + j.task_id]));
     const table = el("table", "ord-plan");
     const head = el("tr");

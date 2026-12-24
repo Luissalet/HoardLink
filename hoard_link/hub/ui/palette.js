@@ -276,7 +276,7 @@
         if (!res.ok) Object.assign(memory, {status: 'error', error: res.error || ''});
         else if (res.memory === 'down') Object.assign(memory, {status: 'down', error: res.reason || ''});
         else if (res.memory === 'error') Object.assign(memory, {status: 'error', error: res.error || ''});
-        else Object.assign(memory, {status: res.hits?.length ? 'up' : 'empty', hits: res.hits || [],
+        else Object.assign(memory, {status: res.hits?.length ? 'up' : res.memory === 'absent' ? 'absent' : 'empty', hits: res.hits || [],
           total: typeof res.total === 'number' ? res.total : null, apps: Array.isArray(res.apps) ? res.apps : []});
       } catch (error) {
         if (error?.name === 'AbortError' || seq !== memory.seq) return;
@@ -301,6 +301,7 @@
     switch (memory.status) {
       case 'loading': return tr('Buscando en la memoria central…', 'Searching the central memory…');
       case 'empty': return tr('La memoria central no tiene nada con esas palabras.', 'Nothing in the central memory matches those words.');
+      case 'absent': return tr('La memoria central no está instalada. Las apps y las pestañas siguen aquí.', 'The central memory is not installed. Apps and tabs are still here.');
       case 'down': return tr('La memoria central no está en marcha. Las apps y las pestañas siguen aquí.', 'The central memory is not running. Apps and tabs are still here.');
       case 'error': return tr('La memoria central no ha respondido. Las apps y las pestañas siguen aquí.', 'The central memory did not answer. Apps and tabs are still here.');
       default: return '';
