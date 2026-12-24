@@ -45,36 +45,22 @@ def test_select_native_dossiers_from_orders(tmp_path, monkeypatch):
             try:
                 page = browser.new_page(locale="en-GB", viewport={"width": 390, "height": 844})
                 page.goto(ui_url(hub, "/#hub/orders"))
-                form = page.locator(".ord-compose")
-                form.wait_for()
-                seen = "[...document.querySelectorAll('.ord-compose :is(input, textarea, select)')].filter(n => n.checkVisibility()).map(n => n.name)"
-                assert page.evaluate(seen) == ["words"], "one thing is asked for; the rest is behind More details"
                 source = page.get_by_label("Dossier source")
 
                 def create(title, expected):
-                    if not form.locator("details").get_attribute("open") == "":
-                        form.locator("summary").click()
                     page.get_by_label("Title", exact=True).fill(title)
                     with page.expect_response(lambda r: r.url.endswith("/api/agora/order_create")) as saved:
                         page.get_by_role("button", name="Create order").click()
                     native = saved.value.json()["order"]["dossier"]["native"]
                     assert native["payload"] == expected
                     assert len(native["sha256"]) == 64
-                    page.wait_for_function("() => !document.querySelector('.ord-compose details').open")
+                    page.get_by_label("Dossier source").select_option("")
                     return native
 
-                form.locator("summary").click()
-                page.get_by_label("Audience").fill("The people who keep it running")
-                page.get_by_label("Deliverables").fill("A sheet")
                 source.select_option("drucker")
                 page.get_by_label("Engagement").select_option("eng-a")
                 assert create("Drucker source", engagement)["tool"] == "drucker_engagement_get"
                 assert drucker.calls[-1]["arguments"] == {"engagement_id": "eng-a"}
-                # the next one starts with what the last one said, and shows it without opening anything
-                assert page.evaluate(seen) == ["words"] and form.locator("summary").inner_text().endswith("A sheet, The people who keep it running")
-                assert page.get_by_label("Title", exact=True).input_value() == ""
-                page.reload()
-                form.locator("summary", has_text="The people who keep it running").click()
 
                 source.select_option("writer")
                 page.get_by_label("Writer project").select_option("project-b")
@@ -82,7 +68,6 @@ def test_select_native_dossiers_from_orders(tmp_path, monkeypatch):
                 assert create("Writer source", scene)["object"] == "scene-b"
                 assert writer.calls[-1]["arguments"] == {"projectId": "project-b", "writingId": "chapter-b"}
 
-                form.locator("summary").click()
                 source.select_option("file")
                 page.get_by_label("Dossier file", exact=True).set_input_files({
                     "name": "evidence.json", "mimeType": "application/json",

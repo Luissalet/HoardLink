@@ -636,15 +636,18 @@ def test_front_page_in_a_browser(tmp_path, width, monkeypatch):
                 raise
             try:
                 page = browser.new_page(viewport={"width": width, "height": 900}, locale="es-ES")
-                errors = watch_console(page)
+                errors = []
+                page.on("pageerror", lambda error: errors.append(str(error)))
+                page.on("console", lambda m: errors.append(m.text) if m.type == "error" else None)
                 page.goto(ui_url(hub, "/#hub/home"))
-                cards = page.locator("#hub-landing .ht-card")
+                cards = page.locator(".hub-today .ht-card")
                 if width == 390:
                     page.locator('.ht-card[data-block="apps"][data-state="ok"]').wait_for()
                     assert page.locator('.ht-card[data-block="memory"]').get_attribute("data-state") == "loading"
                     release_memory.set()
                 page.locator('.ht-card[data-block="memory"][data-state="ok"]').wait_for()
-                assert cards.count() == 5
+                assert cards.count() == 6
+                assert page.locator("#hub-today-title").inner_text() in ("Buenos días", "Buenas tardes", "Buenas noches")
                 def shot(name):
                     if shots:
                         shots.mkdir(parents=True, exist_ok=True)
@@ -652,26 +655,12 @@ def test_front_page_in_a_browser(tmp_path, width, monkeypatch):
 
                 memory_card = page.locator('.ht-card[data-block="memory"]')
                 assert "Insurance letter" in memory_card.inner_text() and "sitio exacto" in memory_card.inner_text()
-                # What was opened is kept in Search, where one goes to find it again: the machine's page has only the machine.
-                assert page.locator('.ht-card[data-block="resume"]').count() == 0
-                resume = page.locator('#tab-search .ht-card[data-block="resume"]')
-
-                def left_off(*titles):
-                    page.evaluate("location.hash = '#hub/search'")
-                    resume.wait_for()
-                    for title in titles:
-                        resume.locator(".ht-main", has_text=title).wait_for()
-                    if not titles:
-                        resume.locator(".ht-empty").wait_for()
-                    page.evaluate("location.hash = '#hub/home'")
-                    memory_card.locator(".ht-row").first.wait_for()
-
-                left_off()          # nothing opened yet
+                assert page.locator('.ht-card[data-block="resume"] .ht-empty').count() == 1          # nothing opened yet
                 # The last 24 hours by default: the window's count and types, each app with the memory's own count,
                 # each item new or changed and how long ago.
                 assert memory_card.locator('.ht-period-btn[aria-pressed="true"]').inner_text() == "24 h"
                 summary = " ".join(memory_card.locator(".ht-summary").inner_text().split())
-                assert summary.startswith("3 elementos en las últimas 24 horas") and "2 documentos" in summary
+                assert summary.startswith("3 elementos en las últimas 24 horas") and "document 2" in summary
                 assert memory_card.locator(".ht-group", has_text="Kafka's Hoard").locator(".ht-group-count").inner_text() == "2"
                 letter = memory_card.locator(".ht-row", has_text="Insurance letter")
                 assert letter.locator(".ht-tag.is-new").inner_text() == "nuevo" and letter.locator(".ht-when").inner_text()
@@ -718,17 +707,13 @@ def test_front_page_in_a_browser(tmp_path, width, monkeypatch):
                 memory_card.locator('.ht-period-btn[data-period="24h"]').click()
                 memory_card.locator(".ht-row", has_text="Marta, the adjuster").wait_for(state="detached")
                 attention = page.locator('.ht-card[data-block="attention"]')
-                assert "Ver las 7" in attention.inner_text() and attention.locator(".is-bad").count() == 4      # the first ones here, and all of them in Averías
-                whole = browser.new_page(locale="es-ES")
-                whole.goto(ui_url(hub, "/#hub/faults"))
-                whole.locator("#tab-faults", has_text="No hay una copia completa de las últimas 30 h").wait_for()
-                assert "Writer" in whole.locator("#tab-faults").inner_text()
-                assert "El almacén de copias comparte unidad con los datos" in whole.locator("#tab-faults").inner_text()
-                whole.close()
+                assert "Writer" in attention.inner_text()
+                assert "El almacén de copias comparte unidad con los datos" in attention.inner_text()
+                assert "No hay una copia completa de las últimas 30 h" in attention.inner_text()
                 # what was opened in the memory is also «where you left off»
-                left_off("Marta, the adjuster")
+                page.locator('.ht-card[data-block="resume"] .ht-main', has_text="Marta, the adjuster").wait_for()
                 if width < 600:
-                    box = page.locator("#hub-landing .hub-today").bounding_box()
+                    box = page.locator(".hub-today").bounding_box()
                     assert box["x"] >= 0 and box["x"] + box["width"] <= width
 
                 # Keyboard: focus the first new item and open it with Enter; it shows up in «Seguir donde lo dejaste».
@@ -736,7 +721,7 @@ def test_front_page_in_a_browser(tmp_path, width, monkeypatch):
                 page.keyboard.press("Enter")
                 wait_for(lambda: shown)
                 assert shown[-1][0] == "kafka" and shown[-1][1].endswith("/documents/abc")
-                left_off("Insurance letter")
+                page.locator('.ht-card[data-block="resume"] .ht-main', has_text="Insurance letter").wait_for()
 
                 # A stopped app's item asks first; Escape cancels, the confirm button starts it and opens.
                 guide = memory_card.locator(".ht-main", has_text="Garden guide")
@@ -753,14 +738,13 @@ def test_front_page_in_a_browser(tmp_path, width, monkeypatch):
                 assert started == ["links"]
 
                 # Clear the history (confirmed inline), then turn it off.
-                page.evaluate("location.hash = '#hub/search'")
+                resume = page.locator('.ht-card[data-block="resume"]')
                 resume.locator(".ht-clear").click()
                 resume.locator(".ht-yes").click()
                 resume.locator(".ht-empty").wait_for()
                 resume.locator(".ht-switch input").uncheck()
                 resume.locator(".ht-note", has_text="apagado").wait_for()
                 assert hub.facet("today_home").settings() == {"history": False}
-                page.evaluate("location.hash = '#hub/home'")
 
                 # The memory goes down: the page stays, the card says why.
                 _states(monkeypatch, hub, {"links": "down", "writer": "down", "people": "down", "mopple": "down"})

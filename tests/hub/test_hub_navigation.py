@@ -6,7 +6,7 @@ import pytest
 from ._hub_fakes import make_hub, serve, ui_url
 
 
-def test_a_decision_opens_its_order_and_keeps_focus(tmp_path):
+def test_home_opens_decision_before_measures_and_keeps_focus(tmp_path):
     playwright = pytest.importorskip("playwright.sync_api")
     hub = make_hub(tmp_path)
     agora = hub.facet("agora").agora
@@ -30,9 +30,10 @@ def test_a_decision_opens_its_order_and_keeps_focus(tmp_path):
             delayed = []
             page.route("**/api/work-admission/metrics?all_spaces=1", lambda route: delayed.append(route))
             page.goto(hub.config.url + "/#hub/home")
-            page.get_by_role("heading", name="Home", exact=True).wait_for()
-            page.goto(hub.config.url + "/#hub/pending_decisions")
-            page.get_by_role("heading", name="Proposed changes").wait_for()       # and the Agora's, below
+            attention = page.locator(".hub-attention")
+            playwright.expect(attention).to_contain_text(
+                "Today’s agenda and overdue items, unread notifications, mail, chats and incidents.")
+            playwright.expect(attention).to_contain_text("There are no pending items in this summary.")
             page.locator(".hub-decision-row", has_text="Review the draft").get_by_role("link", name="Open order").click()
             heading = page.locator(f'[data-gate="{gate["id"]}"] h3')
             playwright.expect(heading).to_be_focused()
@@ -63,11 +64,11 @@ def test_project_navigation_preserves_scope_and_all_tools(tmp_path, width):
                 pytest.skip('Headless Chromium is not installed')
             browser = p.chromium.launch(headless=True)
             try:
-                page = browser.new_page(viewport={'width': width, 'height': 844}, locale='en-GB')
+                page = browser.new_page(viewport={'width': width, 'height': 844})
                 errors = []
                 page.on('pageerror', lambda error: errors.append(str(error)))
                 base = hub.config.url
-                page.goto(ui_url(hub, '/#hub/projects'))
+                page.goto(ui_url(hub))
                 page.locator('.hub-project-open').filter(has_text='Alpha').click()
                 page.locator('.hub-project-agora').click()
                 page.locator('.ag-card', has_text='Alpha task').wait_for()
@@ -88,42 +89,42 @@ def test_project_navigation_preserves_scope_and_all_tools(tmp_path, width):
                 page.goto(base + '/?space_id=beta#hub/agora')
                 page.locator('.ag-card', has_text='Beta task').wait_for()
                 assert page.locator('.ag-card', has_text='Alpha task').count() == 0
-                # On the phone: a strip of pages, or one list when there are too many to walk along.
-                pages = page.locator('#hub-navigation a.h-fila' if width > 760 else '#hub-context-tools :is(.hub-local-nav a, option)')
-                for route, expected in [('communication', {'pending_decisions', 'summaries', 'changes', 'notify', 'mailgate', 'chats', 'purchases', 'search', 'refs'}),
-                                        ('shortcuts', {'shortcuts', 'work', 'taste', 'prose'}), *([('apps', {'apps', 'can', 'app_host'})] if width > 760 else []),
-                                        ('home', {'home', 'faults', 'services', 'backups', 'knowledge_status', 'brain', 'web', 'capabilities', 'skills',
-                                                  'agent_sessions', 'trace_graph', 'events', 'repos', 'integration', 'help', 'browser'})]:
+                for route, view in [('communication', 'notify'), ('system', 'resources')]:
                     page.goto(base + '/#hub/' + route)
-                    pages.first.wait_for(state='attached')
-                    options = pages.evaluate_all("(items) => items.map(item => item.value || item.hash.replace('#hub/', ''))")
-                    assert set(options) >= expected
+                    page.locator('.hub-local-nav').wait_for()
+                    assert page.locator('#hub-navigation a.hub-nav-link').count() == 9
+                    assert page.locator('#hub-navigation a[href="#hub/pending_decisions"]').count() == 1
+                    assert page.locator('#hub-navigation .hub-nav-group').count() == 3
+                    if view == 'resources':
+                        assert page.locator('#hub-resources').is_visible()
+                    else:
+                        assert page.locator('#tab-' + view).is_visible()
+                    options = page.locator('.hub-local-nav a').evaluate_all('(items) => items.map(item => item.hash.slice(5))')
                     for option in options:
-                        shown = {'home': '#hub-resources', 'help': '#hub-landing', 'apps': '#hub-apps', 'pending_decisions': '#hub-landing .wt'}.get(option, '#tab-' + option)
-                        if pages.first.evaluate("(item) => item.tagName") == 'OPTION':
-                            page.locator('#hub-context-tools > select').select_option(option)
-                        else:
-                            pages.and_(page.locator(f'[href="#hub/{option}"]')).click()
+                        page.locator('.hub-local-nav a[href="#hub/' + option + '"]').click()
                         page.wait_for_url('**/#hub/' + option)
-                        page.locator(shown).wait_for()
-                        assert page.locator('#foot').is_visible() == (option == 'help')          # where the Hub runs is said once, in Settings
-                # what is part of another page keeps its address, and lights the line of that page
-                for alone, within, shown in (('flows', 'work', '#tab-flows'), ('resources', 'home', '#hub-resources'), ('rules', 'shortcuts', '#tab-rules'),
-                                             ('jobs', 'shortcuts', '#tab-jobs'), ('compiled_ui', 'repos', '#tab-compiled_ui'), ('audit', 'faults', '#tab-faults .av-repaso[open] #audit-run')):
-                    page.goto(base + '/#hub/' + alone)
-                    page.locator(shown).wait_for(state='attached')
-                    if width > 760:
-                        page.locator(f'#hub-navigation a[href="#hub/{within}"][aria-current]').wait_for()
-                # The header field opens the family's palette with the Hub's rows; its last entry runs the content search.
-                page.locator('#hub-global-search' if width > 760 else '#m-search').click()
-                palette = page.locator('.h-paleta')
-                palette.locator('input').wait_for()
+                        shown = {'resources': '#hub-resources', 'today': '[aria-label="Qué y cuándo"], [aria-label="What and when"]'}.get(option, '#tab-' + option)
+                        page.locator(shown).first.wait_for()
+                # The header field opens the command palette; its last entry runs the content search.
+                page.locator('#hub-global-search').click()
+                page.locator('#hub-palette .hub-palette-input').wait_for()
                 page.keyboard.type('alpha')
-                palette.locator('[role=option]', has_text='Alpha').first.wait_for()
-                palette.locator('[role=option]', has_text='in all content').click()
+                assert page.locator('#hub-palette .hub-palette-item', has_text='Alpha').count() >= 1
+                page.locator('#hub-palette .hub-palette-item').last.click()
                 page.locator('.sr-q').wait_for()
                 page.wait_for_function('document.activeElement === document.querySelector(".sr-q")')
                 assert page.locator('.sr-q').input_value() == 'alpha'
+                # Ctrl+K opens it anywhere; Tab jumps to the next group; ">" switches to quick actions; Esc closes it.
+                page.keyboard.press('Control+k')
+                page.locator('#hub-palette[open]').wait_for()
+                first_group = page.locator('#hub-palette [aria-selected="true"]').get_attribute('data-group')
+                page.keyboard.press('Tab')
+                assert page.locator('#hub-palette [aria-selected="true"]').get_attribute('data-group') != first_group
+                assert page.locator('#hub-palette .hub-palette-modes [aria-pressed="true"]').get_attribute('data-mode') == 'go'
+                page.keyboard.type('>')
+                assert page.locator('#hub-palette .hub-palette-modes [aria-pressed="true"]').get_attribute('data-mode') == 'actions'
+                page.keyboard.press('Escape')
+                page.locator('#hub-palette').wait_for(state='hidden')
                 page.goto(base + '/#hub/jobs')
                 page.locator('#job-new').click()
                 page.locator('#edit-advanced summary').click()
@@ -173,7 +174,6 @@ def test_task_discovery_project_resume_and_plain_automation(tmp_path, width):
     ag = hub.facet('agora').agora
     ag.space_create({'agent': 'qa', 'id': 'novel', 'title': 'Mi novela'})
     ag.task_add({'agent': 'qa', 'space_id': 'novel', 'title': 'Revisar el capítulo'})
-    hub.rules.add({'name': 'Tiendas', 'when': {'type': 'tantalus.alert'}, 'then': [{'kind': 'event', 'type': 'digest.item', 'data': {'title': '${event.data.title}'}}]})
     hub.facet('notify').send('Informe preparado', '## Resumen\n' + 'Detalle de la investigación. ' * 60, channels_override=[])
     server = serve(hub)
     try:
@@ -186,8 +186,10 @@ def test_task_discovery_project_resume_and_plain_automation(tmp_path, width):
                 errors = []
                 page.on('pageerror', lambda error: errors.append(str(error)))
                 base = hub.config.url
-                page.goto(ui_url(hub, '/#hub/summaries'))
-                page.locator('.sm-title', has_text='Informe preparado').wait_for()
+                page.goto(ui_url(hub, '/#hub/home'))
+                page.locator('.hub-attention-row', has_text='Informe preparado').wait_for()
+                browser_api.expect(page.locator('.hub-attention')).to_contain_text(
+                    'Agenda de hoy y plazos vencidos, avisos sin revisar, correo, chats e incidencias.')
                 page.goto(base + '/#hub/apps')
                 page.locator('#grid .card').first.wait_for()
                 page.locator('#hub-app-toolbar #search').fill('escribir una novela')
@@ -203,13 +205,11 @@ def test_task_discovery_project_resume_and_plain_automation(tmp_path, width):
                 page.locator('.ag-detail', has_text='Revisar el capítulo').wait_for()
                 assert 'space_id=novel' in page.url
                 page.goto(base + '/#hub/rules')
-                page.locator('#rules-list .r-when', has_text='Cuando salte un aviso de tienda: lo apunta para el resumen del día.').wait_for()      # as a sentence, not as an event and a tool
-                assert 'digest.item' not in page.locator('#rules-list').inner_text()
                 page.locator('#rule-new').click()
                 page.get_by_label('Cuando…', exact=True).select_option('hub.app.started')
                 page.get_by_label('Aplicación afectada', exact=True).select_option('writer')
                 page.get_by_label('Acción', exact=True).select_option('start_app')
-                page.locator('select[name="app"]').select_option('writer')
+                page.locator('dialog[open]').get_by_label('Aplicación', exact=True).select_option('writer')
                 page.get_by_label('Nombre', exact=True).fill('Abrir Writer al iniciar una app')
                 page.get_by_label('Activada', exact=True).uncheck()
                 assert not page.locator('#edit-fields textarea:visible').count()

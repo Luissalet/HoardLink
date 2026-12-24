@@ -55,7 +55,7 @@ def test_hoard_flow_in_today(tmp_path, width, monkeypatch):
                 page.set_default_timeout(10000)
                 errors = []
                 page.on("pageerror", lambda exc: errors.append(str(exc)))
-                page.goto(ui_url(hub, "/#hub/work"))
+                page.goto(ui_url(hub, "/#hub/home"))
                 panel = page.locator(".hf-panel")
                 summary = panel.locator(".hf-summary")
                 summary.click()
@@ -73,7 +73,7 @@ def test_hoard_flow_in_today(tmp_path, width, monkeypatch):
                 assert len(b.sends("draft")) == 2 and len(a.sends("clip")) == 1
                 assert b.sends("draft")[-1]["arguments"]["from"]["uri"] == "hoard://baird/recording/1"
                 panel.get_by_role("button", name="Abrir resultado").last.click()
-                page.wait_for_function("() => document.querySelector('hoard-gestures')?.shadowRoot.textContent.includes('Abierto')")
+                page.wait_for_function("() => document.querySelector('#toasts')?.textContent.includes('Abierto')")
                 assert shown[-1][0] == "writers" and shown[-1][1].endswith("/read/1")
                 panel.locator(".hf-back").click()
                 page.wait_for_function("() => document.querySelector('.sr-q')?.value === 'guion'")
