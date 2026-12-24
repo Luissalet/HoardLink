@@ -19,7 +19,7 @@ def _desk(family, **more):  # noqa: F811
     add, new_hub = family
     reader = add("reader", READER)
     reader.put("article", "1", "Café", "Uno", **more)
-    reader.put("article", "2", "Té", "Dos")
+    reader.put("article", "2", "Té", "Dos", updated=(datetime.now().astimezone() - timedelta(days=9)).isoformat())      # a day no test looks at
     hub = new_hub()
     hub.facet("materials").refresh("reader")
     desk = hub.facet("desk")
