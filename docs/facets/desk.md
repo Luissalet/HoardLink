@@ -1,20 +1,22 @@
 # The Desk
 
-Facet `desk` (`hoard_link/hub/desk.py`, page in `hub/ui/desk*.js`). The things of the person, not
+Facet `desk` (`hoard_link/hub/desk.py`, page in `hub/ui/desk_page.js`, `desk_thing.js` and `desk_matters.js`). The things of the person, not
 the apps that keep them, and each thing knows what it can become. The things come from the `materials` facet and stay in
 their apps; the Desk keeps only what the person decides about them (projects, what goes in each, what stays off the page)
 and one line every time a thing changes. All of it lives in `<data>/desk.db` and works with every app stopped.
 
 ## The page
 
-Inbox, **Desk** (`#hub/desk`, `ui/desk_page.js`; `#mesa` leads there): a list by project or by day, with a filter by words and by app.
+Inbox, **Desk** (`#hub/desk`, `ui/desk_page.js`; `#mesa` leads there): a list by project or by day, with a filter by words, app and kind.
+With a mode that names kinds, apps or projects, only those, and a press to see everything.
 
 | Part | What it does |
 |---|---|
 | Days | Two weeks at a time, with how much changed each day. A press shows every thing as it was at the end of that day, and what changed or went since |
 | Projects | Made here or already used by the apps, joined by name: rename, move up or down, remove (its things stay in their apps) |
-| A thing | Opens in its app. **More**: its project, its title where the app allows it, off the Desk, and its earlier states, each to bring back |
-| Above | One idea at a time of loose things that look like one project |
+| A thing | Opens in its app. **More**: how it looks, its project and its matter, its title where the app allows it, off the Desk, what it was made from and what came out of it, what it can become now or tonight, asking Faustus for something with it, what the assistants did to it, and its earlier states, each to compare or bring back |
+| Choose several | One project or matter for all, compare two, ask for something with them, off the Desk |
+| Above | What the person is busy with (`/api/matters`): a press leaves only its things, and **Correct** renames, joins, pins, closes, opens again or makes a project of it. What is out of date because its origin changed, to do again beside the one there is. The shortcuts with a button here. One idea at a time of loose things that look like one project |
 
 ## Bringing something back
 

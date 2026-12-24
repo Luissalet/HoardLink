@@ -133,3 +133,14 @@ body.pg-taking, body.pg-taking * { cursor: grabbing !important; user-select: non
 .pg-line.pg-qr > .pg-title { flex: 1 1 220px; }
 .pg-list details > .pg-list { margin-top: 10px; }
 @media (max-width: 600px) { .pg-hours { --gut: 38px; } .pg-hours-roll { height: 60dvh; } }
+/* The Desk: a thing opened, several chosen. */
+.pg-look { display: block; max-width: 100%; max-height: 300px; border-radius: 8px; object-fit: contain; }
+.pg-table { width: 100%; border-collapse: collapse; font-size: var(--hub-fs-1); }
+.pg-table :is(th, td) { padding: 4px 8px; border-bottom: 1px solid var(--line); text-align: start; overflow-wrap: anywhere; }
+.pg-hand { position: sticky; top: 0; z-index: 5; margin-bottom: 10px; }
+.pg-hand[hidden] { display: none; }
+.pg-tips { display: grid; gap: 10px; }
+.pg-tips > .pg-card > summary { cursor: pointer; }
+.pg-dialog-body details > summary { cursor: pointer; color: var(--muted); font-size: var(--hub-fs-2); }
+.pg-dialog-body details[open] > summary { margin-bottom: 8px; }
+.pg-dialog-body .pg-actions > select { width: auto; }

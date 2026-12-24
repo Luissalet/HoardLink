@@ -17,7 +17,7 @@ Hoard Hub is the centre of the Hoard family of local apps: it gathers your thing
 **Home and what waits**
 - Home shows the errands under way, what needs attention, where you left it and the apps, one press away.
 - **Your pending decisions** gathers the changes proposed in every app: which thing and which app, what was there and what would be there, and why. Keep or discard them one by one or all together, change one before keeping it, undo what was decided and open the thing in its app. What would be created is shown whole first ([proposals](docs/commons/proposals.md)). Below, the questions, notices and pieces that wait for an answer ([what waits](docs/commons/waiting.md)).
-- Inbox, Desk: the things of every app by project or by day, and how they were on any earlier day, to bring one back without touching what is there ([the Desk](docs/facets/desk.md)).
+- Inbox, Desk: the things of every app by project, by day or by what you are busy with; what each can become, now or tonight; what is out of date; and how they were on any earlier day, to bring one back without touching what is there ([the Desk](docs/facets/desk.md)).
 - Since you left, at the end of Inbox, Summary: what arrived, what was done on its own and what is due, by matter, settled line by line ([coming back](docs/commons/coming-back.md)).
 - Inbox, Changes: what agents have done in your things, by thing, by job or by agent, with the before and after. Undo one place, one change or everything since an hour, with a preview, do it again, and see any change in a window that compares it ([undo](docs/commons/undo.md)).
 - What you keep and discard teaches the agents: concrete preferences, with their cases, that you can correct, pause or delete ([taste](docs/commons/taste.md)).
