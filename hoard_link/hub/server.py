@@ -78,7 +78,6 @@ import logging
 import mimetypes
 import errno
 import os
-import select
 import socket
 import threading
 import time
@@ -693,8 +692,7 @@ class _HubHandler(BaseHTTPRequestHandler):
 
             def disconnected():
                 try:
-                    ready, _, _ = select.select([self.connection], [], [], 0)
-                    return bool(ready) and not self.connection.recv(1, socket.MSG_PEEK)
+                    return stream_gateway.has_bytes(self.connection) and not self.connection.recv(1, socket.MSG_PEEK)
                 except OSError:
                     return True
 

@@ -1,7 +1,6 @@
 """Private TCP backend: caller budgets survive slow prefill and real idle gaps."""
 import asyncio
 import json
-import select
 import socket
 import threading
 import time
@@ -12,6 +11,7 @@ import pytest
 
 from hoard_link import Link, LinkConfig
 from hoard_link.errors import BackendError
+from hoard_link.hub.stream_gateway import has_bytes
 from hoard_link.types import Resolution
 
 
@@ -28,8 +28,7 @@ def delayed_backend():
         def pause(self, duration):
             until = time.monotonic() + duration
             while time.monotonic() < until and not state["release"].is_set():
-                ready, _, _ = select.select([self.connection], [], [], .005)
-                if ready and not self.connection.recv(1, socket.MSG_PEEK):
+                if has_bytes(self.connection, .005) and not self.connection.recv(1, socket.MSG_PEEK):
                     state["closed"].set()
                     return False
             return True

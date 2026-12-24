@@ -95,14 +95,23 @@ def _read_upload(handler, mode):
     return body
 
 
+def has_bytes(sock, wait: float = 0.0) -> bool:
+    """Whether there is something to read from ``sock`` (or its end) within ``wait`` seconds. Where there is ``poll`` it is used:
+    ``select`` cannot look at a socket past the 1024th of a process, and a Hub with many pages open gets there."""
+    if hasattr(select, "poll"):
+        waiting = select.poll()
+        waiting.register(sock, select.POLLIN)
+        return bool(waiting.poll(max(0.0, wait) * 1000))
+    return bool(select.select([sock], [], [], wait)[0])
+
+
 def _check_client(downstream, deadline):
     if monotonic() >= deadline:
         raise TimeoutError
     if downstream is None:
         return
     try:
-        readable, _, _ = select.select([downstream], [], [], 0)
-        disconnected = readable and not downstream.recv(1, socket.MSG_PEEK)
+        disconnected = has_bytes(downstream) and not downstream.recv(1, socket.MSG_PEEK)
     except OSError as exc:
         raise _ClientClosed from exc
     if disconnected:
@@ -129,8 +138,7 @@ class _UpstreamRead(RawIOBase):
             wait = min(idle, self.deadline) - monotonic()
             if wait <= 0:
                 raise TimeoutError
-            readable, _, _ = select.select([self.upstream], [], [], min(wait, 0.05))
-            if readable:
+            if has_bytes(self.upstream, min(wait, 0.05)):
                 return self.raw.readinto(buffer)
 
     def close(self):
@@ -260,8 +268,7 @@ def _error(handler, status, code, trace=None, *, allow=None):
         remaining = _BLOCK
         until = monotonic() + 0.05
         while remaining and (wait := until - monotonic()) > 0:
-            readable, _, _ = select.select([client], [], [], wait)
-            if not readable or not (chunk := client.recv(remaining)):
+            if not has_bytes(client, wait) or not (chunk := client.recv(remaining)):
                 break
             remaining -= len(chunk)
     except OSError:

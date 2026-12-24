@@ -1,7 +1,6 @@
 """Real HTTP chunks: incremental delivery, terminal semantics and upstream close."""
 import asyncio
 import json
-import select
 import socket
 import threading
 import time
@@ -13,6 +12,7 @@ import pytest
 
 from hoard_link import Link, LinkConfig
 from hoard_link.errors import BackendError
+from hoard_link.hub.stream_gateway import has_bytes
 from hoard_link.types import Resolution
 from tests.conftest import make_link
 from tests.test_chat import openai_config
@@ -94,8 +94,7 @@ def upstream():
                 if mode in ("hold", "idle", "total"):
                     end = time.monotonic() + 4
                     while time.monotonic() < end and not state["release"].is_set():
-                        ready, _, _ = select.select([self.connection], [], [], 0.02)
-                        if ready and not self.connection.recv(1, socket.MSG_PEEK):
+                        if has_bytes(self.connection, 0.02) and not self.connection.recv(1, socket.MSG_PEEK):
                             state["closed"].set()
                             return
                 if mode == "partial":
