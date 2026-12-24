@@ -3,7 +3,7 @@
 Facet `prose` (`hoard_link/hub/prose.py`): one place where any app or agent asks whether a text reads as if a machine had written it, and
 where the voices of the person live. Its page is `#hub/prose` (Automation, Texts and voices): a text pasted there or opened with
 `#hub/prose?uri=hoard://…` with each tell underlined and its reason at the margin, to keep or discard; the same text
-written again by the family's model, change by change; and the voices, each with how it writes and a few passages. What each answer means: [commons/prose.md](../commons/prose.md).
+written again by the family's model, change by change; and the voices, each with how it writes, made from texts of the apps or pasted ones. What each answer means: [commons/prose.md](../commons/prose.md).
 
 | Route | What it does |
 |---|---|
