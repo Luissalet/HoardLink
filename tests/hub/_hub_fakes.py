@@ -180,10 +180,9 @@ def watch_console(page) -> list[str]:
 
 
 def turn_language(page, width):
-    """Change the language as a person does: the button of the bar or, on a phone, Settings. Both load the page again."""
+    """Change the language as a person does: with the button of the bar, in place, or, on a phone, with a page that is loaded again."""
     if width >= 900:
-        with page.expect_navigation():
-            page.locator("#hub-lang").click()
+        page.locator("#btn-lang").click()
     else:
         page.evaluate("localStorage.setItem('hub.lang', document.documentElement.lang === 'es' ? 'en' : 'es')")
         page.reload()
