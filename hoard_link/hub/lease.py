@@ -154,15 +154,19 @@ def pid_create_time(pid: int) -> Optional[float]:
 def pid_alive(pid: int, created: Optional[float] = None) -> bool:
     """True when ``pid`` exists (and, when ``created`` is known, is still
     the same process: pids are recycled). Unknown (no psutil) counts as
-    alive — never reap on a guess."""
+    alive — never reap on a guess. One that has ended and only waits for
+    its parent to notice (Linux) holds nothing any more."""
     ps = _psutil()
     if ps is None:
         return True
     try:
         if not ps.pid_exists(pid):
             return False
+        proc = ps.Process(pid)
+        if proc.status() == ps.STATUS_ZOMBIE:
+            return False
         if created is not None:
-            return abs(ps.Process(pid).create_time() - created) < 2.0
+            return abs(proc.create_time() - created) < 2.0
         return True
     except Exception:  # noqa: BLE001
         return True
