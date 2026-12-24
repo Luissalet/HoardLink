@@ -74,7 +74,7 @@ import hoard_link.bridge as module
 assert Path(module.__file__).resolve()==Path({str(ROOT / 'hoard_link/bridge.py')!r}).resolve()
 original=socket.socket.connect
 def connect(sock,address):
-    if sys._getframe(1).f_code is socket._fallback_socketpair.__code__:return original(sock,address)
+    if sys._getframe(1).f_code is getattr(getattr(socket,'_fallback_socketpair',None),'__code__',0):return original(sock,address)
     if isinstance(address,tuple) and (address[0] not in ('127.0.0.1','localhost','::1') or address[1]!={port}):
         raise ConnectionRefusedError('Only the private contract860 API is permitted')
     return original(sock,address)
