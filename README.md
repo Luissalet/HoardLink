@@ -35,7 +35,7 @@ Hoard Hub is the centre of the Hoard family of local apps: it gathers your thing
 
 **Automate**
 - Shortcuts: when something happens, at a time or with a button, do this with these things. Write one as a sentence or build it by touching its parts, and try it against the past ([shortcuts](docs/commons/shortcuts.md)). Rules and scheduled jobs are in the same list.
-- Faustus's night turn leaves its questions and pieces among your pending decisions ([night](docs/facets/night.md)).
+- Faustus's night turn leaves its questions and pieces among your pending decisions; there you also see what is left for tonight, take something out, start it now or let it rest ([night](docs/facets/night.md)).
 - Errands across apps that go on after a crash without writing twice ([errands](docs/facets/flows.md)), and calls that stop by themselves when they cannot work ([stalled](docs/commons/stalled.md)).
 - Modes (Everything, Writing, Workshop, Work and your own): which apps and models are ready and who may interrupt; also from Ctrl K ([modes](docs/facets/modes.md)).
 - Texts and voices: points at what makes a text read as a machine's, rewrites it with the family's model and keeps the voice of whoever writes ([prose](docs/facets/prose.md)).

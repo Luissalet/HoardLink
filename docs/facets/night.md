@@ -4,6 +4,9 @@ Facet `night` (`hoard_link/hub/night.py`). At night Faustus finishes up to three
 from their data; in the morning each one is kept, discarded or carried on. The Hub forwards it, so its page and any
 agent use one address wherever Faustus runs.
 
+In the Hub's page, the pieces, the questions and the idea of the day are among **Your pending decisions**. At its end, **Tonight** (`ui/night_section.js`)
+says when it works, starts it now or lets it rest, lists what was left for it, each to take out, what was not delivered and what was decided, to undo.
+
 | Route | What it does |
 |---|---|
 | `GET /api/night` (`?night=YYYY-MM-DD`) | pieces, questions and the day's suggestion; the last ones seen, with `saved: true`, while Faustus is down |

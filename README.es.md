@@ -35,7 +35,7 @@ Hoard Hub es el centro de la familia de aplicaciones locales Hoard: reúne tus c
 
 **Automatizar**
 - Atajos: cuando pasa algo, a una hora o con un botón, haz esto con estas cosas. Se escriben en una frase o se montan tocando, y se prueban con el pasado ([atajos](docs/commons/shortcuts.md)). Reglas y trabajos programados están en la misma lista.
-- El turno de noche de Faustus deja sus preguntas y sus piezas entre tus decisiones pendientes ([noche](docs/facets/night.md)).
+- El turno de noche de Faustus deja sus preguntas y sus piezas entre tus decisiones pendientes; ahí se ve también lo que queda para esta noche, se quita algo, se empieza ya o se le deja descansar ([noche](docs/facets/night.md)).
 - Encargos entre apps que siguen tras una caída sin escribir dos veces ([encargos](docs/facets/flows.md)), y llamadas que se paran solas cuando no pueden funcionar ([paradas](docs/commons/stalled.md)).
 - Modos (Todo, Escribir, Taller, Trabajo y los tuyos): qué apps y modelos están preparados y quién puede interrumpir; también desde Ctrl K ([modos](docs/facets/modes.md)).
 - Textos y voces: señala lo que hace que un texto parezca de una máquina, lo reescribe con el modelo de la familia y guarda la voz de quien escribe ([prosa](docs/facets/prose.md)).

@@ -1,6 +1,7 @@
 // «Cambios propuestos»: what the assistants want to change in the things of every app, with its before and after, to keep
 // or discard one by one (GET /api/proposals, docs/commons/proposals.md). Under it, whatever else waits for an answer in
 // the Hub (GET /api/waiting). Both are part of the page of the pending decisions.
+import {mountNight} from '/ui/night_section.js';
 import {api, appIcon, appName, bus, button, choice, difference, el, empty, heading, input, keep, many, node, notice, openThing, plain, said, segment, sure, text, tr, when} from '/ui/page_parts.js';
 
 const WAITS = new Set(['pending', 'stale']);
@@ -34,15 +35,16 @@ const told = () => bus.dispatchEvent(new Event('waiting'));
 
 /** The page of the pending decisions: the orders of production, the proposed changes and the rest. */
 export function mountPending(root, orders) {
-  const production = el('div'), proposals = el('section', 'pg-section'), others = el('section', 'pg-section');
+  const production = el('div'), proposals = el('section', 'pg-section'), others = el('section', 'pg-section'), night = el('section', 'pg-section');
   const nothing = empty(tr('No tienes decisiones pendientes.', 'You have no pending decisions.'));
   const left = {orders: null, proposals: null, others: null};
   const settle = (part, n) => { left[part] = n; nothing.hidden = Object.values(left).some(value => value !== 0); };
   nothing.hidden = true;
-  root.append(production, proposals, others, nothing);
+  root.append(production, proposals, others, nothing, night);
   orders(production, n => settle('orders', n));
   mountProposals(proposals, n => settle('proposals', n));
   mountOthers(others, n => settle('others', n));
+  mountNight(night);
 }
 
 export function mountProposals(root, count) {
