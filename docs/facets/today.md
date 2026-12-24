@@ -134,10 +134,9 @@ summarize?}` · `hub_ics_link` (read).
 `<data>/today.json`: `ics_token`, `ics: {export_path, lan_port}`, `jobs: {sphere: {id, sig, disabled_by_us?}}`,
 `last_digest: {sphere: {ts, date, title, file, sent, summary}}`. `<data>/digests/`: one file per sent digest.
 
-## The front page «Hoy» (facet `today_home`)
+## Home (facet `today_home`)
 
-System opens on how the machine is (`#hub/home`), and its first part is five cards about the machine. The sixth block, `resume`, is drawn in Search while nothing is asked and, short, in the
-panel of the Desk (`HubTodayHome.mount(container, ["resume"])`). `GET /api/today/home[?fresh=1][&period=24h|7d]` and the
+**Home** (`#hub/home`) shows six cards: `attention`, `memory`, `resume`, `freshness`, `apps` and `activity` (`HubTodayHome.mount(container)`). `GET /api/today/home[?fresh=1][&period=24h|7d]` and the
 read-only tool `hub_today_home {fresh?, period?}` answer them (module `hoard_link/hub/today_home.py`, page
 `ui/today_home.js` + `ui/today_home.css`). The blocks are composed in parallel; each has a short deadline (4.5 s from
 the start of the build) and fails alone with `{state: "unavailable", reason}`, so a slow or broken source never takes

@@ -23,7 +23,7 @@ is the reference for the parts that need more than a paragraph.
 
 The [Hub navigation guide](hub-navigation.md) describes the project directory, scoped Agora links, grouped shared tools and full-page task/conversation flow. The native Faustus Agora remains the main project workspace. Existing CLI, HTTP and MCP interfaces continue to use the same spaces and data.
 
-**Pending decisions** is under **Orders**, with the count across spaces. System's overview shows the same gates first, with the order and available previews. Each link opens the exact gate in **Orders**, where the existing keep-or-cancel controls, order composer, plans, pieces and decisions live. See [ORDERS.md](ORDERS.md).
+**Your pending decisions** is a section of its own, with one count for everything that waits: the proposed changes of every app, the other questions, and the deliveries of the projects. Each gate opens in **Orders**, where the keep-or-cancel controls, the order composer, plans, pieces and decisions live. See [ORDERS.md](ORDERS.md).
 Every order carries a [production dossier](order-dossier.md) with its audience, constraints, material receipts and any native source context.
 
 ## Command line
