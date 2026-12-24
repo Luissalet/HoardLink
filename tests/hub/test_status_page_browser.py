@@ -39,10 +39,9 @@ def test_an_app_says_where_it_runs_and_what_is_not_read_yet_is_not_zero(tmp_path
         rows = page.locator("#hub-resources .hub-table tbody tr")
         rows.nth(2).wait_for()
         assert sorted(rows.locator(".st-label").all_inner_texts()) == ["En marcha", "En marcha · Spark 3", "Parada · Spark 3"]
-        key = page.locator(".hub-bar-key")
-        assert key.inner_text().split() == ["En", "uso", "Reservado", "sin", "usar"]
-        paint = lambda selector: page.locator(selector).first.evaluate("n => { const s = getComputedStyle(n); return s.backgroundColor + s.opacity; }")      # noqa: E731
-        assert paint(".hub-bar .u") == paint(".hub-bar-key .u") != paint(".hub-bar .r") == paint(".hub-bar-key .r")
+        assert page.locator("#hub-resources").get_by_text("Azul: en uso · Morado: reserva sin usar").count() == 1
+        paint = lambda selector: page.locator(selector).first.evaluate("n => getComputedStyle(n).backgroundColor")                      # noqa: E731
+        assert paint(".hub-bar .u") != paint(".hub-bar .r")
         page.set_viewport_size({"width": 390, "height": 844})
         assert page.evaluate("document.documentElement.scrollWidth") <= 390
         for more in rows.locator(".hub-ibtn-more").all():

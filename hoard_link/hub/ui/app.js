@@ -481,7 +481,9 @@
     $(".purpose", el).textContent = window.HubDiscovery.description(a, lang === "es");
     $(".purpose", el).title = a.purpose;
     const reason = $(".reason", el);
-    if (!a.launchable) { reason.hidden = false; reason.textContent = window.HubDiscovery.launchMessage(a,lang==='es'); } else { reason.hidden = true; }
+    const up = a.asleep || a.state === "running" || a.state === "starting";      // it answers: how it would start does not matter
+    reason.hidden = a.launchable || (up && !a.where);
+    reason.textContent = reason.hidden ? "" : window.HubDiscovery.launchMessage(a, lang === "es");
     const proc = $(".proc", el);
     if (p) {
       proc.hidden = false;
@@ -835,7 +837,7 @@
   try { if (localStorage.getItem("hub.lane.collapsed") === "1") { $("#lane-body").hidden = true; $("#lane-toggle").setAttribute("aria-expanded", "false"); } } catch (e) { /* ignore */ }
 
   // ---- refresh loop -------------------------------------------------------------
-  let refreshing = null;
+  let refreshing = null, late = 0;
   function refresh() {
     if (refreshing) return refreshing;
     refreshing = (async () => {
@@ -847,6 +849,9 @@
         refreshLanes();
       } catch (e) { counts.textContent = String(e); }
       refreshing = null;
+      // The Hub answers at once with its last look while it takes another. That one is asked for in a moment, not a turn later.
+      late = snapshot?.status_stale ? late + 1 : 0;
+      if (late && late < 5) setTimeout(refresh, 400 * late);
     })();
     return refreshing;
   }

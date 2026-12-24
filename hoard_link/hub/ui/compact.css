@@ -255,6 +255,13 @@ body #hub-content .tab-body { padding:14px 16px; border-radius:10px; }
   .hub-table .pid, .hub-table .win, .hub-table th:nth-child(4), .hub-table th:nth-child(7) { display:none; }
 }
 @media (max-width:600px) { .hub-launch-grid { grid-template-columns:minmax(0,1fr); } .hub-table .mem, .hub-table .up, .hub-table th:nth-child(5), .hub-table th:nth-child(6) { display:none; } }
+/* On a phone each app is its name, its state below and its buttons: none of them out of sight to the right. */
+@media (max-width:600px) {
+  .hub-table:has(.acts), .hub-table:has(.acts) tbody { display:block; } .hub-table:has(.acts) thead, .hub-table tr:has(.acts) .num { display:none; }
+  .hub-table tr:has(.acts) { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; padding:6px 10px; border-bottom:1px solid var(--line); }
+  .hub-table tr:has(.acts):last-child { border-bottom:0; } .hub-table tr:has(.acts) td { border:0; padding:2px 0; width:auto; }
+  .hub-table tr:has(.acts) .nm { grid-area:1/1; } .hub-table tr:has(.acts) .st { grid-area:2/1; padding-left:30px; } .hub-table tr:has(.acts) .acts { grid-area:1/2/span 2; }
+}
 
 /* ---- controls inside the page: same dense scale everywhere ------------------------------------------- */
 #hub-content button, #hub-content select, #hub-content input, #hub-content textarea,
