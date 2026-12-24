@@ -12,12 +12,12 @@ from hoard_link.hub import waiting as w
 from ._hub_fakes import http, ui_headers, wait_for
 from .test_proposals import family  # noqa: F401 - the fixture
 
-NIGHT = {"ok": True, "ready_at": 1798093800.0, "pieces": [
+NIGHT = {"ok": True, "ready_at": time.time() - 3600, "pieces": [
     {"id": "p_3f0c1a9b7e21", "state": "ready", "title": "Memoria del proyecto", "summary": "Con el presupuesto escrito", "thing": {"title": "Memoria", "app": "faustus", "uri": None, "url": "/documents/9c"},
-     "preview": {"url": "/api/night/deliveries/p_3f0c1a9b7e21/preview", "image": "/api/night/deliveries/p_3f0c1a9b7e21/preview.png"}, "finished": 1798070900.0, "proposal": None, "actions": ["keep", "discard", "continue"]},
+     "preview": {"url": "/api/night/deliveries/p_3f0c1a9b7e21/preview", "image": "/api/night/deliveries/p_3f0c1a9b7e21/preview.png"}, "finished": time.time() - 7200, "proposal": None, "actions": ["keep", "discard", "continue"]},
     {"id": "p_000000000001", "state": "kept", "title": "Ya decidida"}],
     "questions": [{"id": "p_00000000000a", "title": "Carta al casero", "question": "¿A quién va dirigida?", "thing": {}}],
-    "suggestion": {"id": "o_00000000000b", "state": "open", "text": {"es": "Grabaste la reunión y el viernes presentas.", "en": "You recorded the meeting."}, "action": {"es": "Preparar el borrador", "en": "Prepare the draft"}, "due": 1798260000.0}}
+    "suggestion": {"id": "o_00000000000b", "state": "open", "text": {"es": "Grabaste la reunión y el viernes presentas.", "en": "You recorded the meeting."}, "action": {"es": "Preparar el borrador", "en": "Prepare the draft"}, "due": time.time() + 4 * 86400}}
 
 
 @pytest.fixture
