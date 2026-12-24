@@ -1126,10 +1126,10 @@ class _HubHandler(BaseHTTPRequestHandler):
                 return self._json({"ok": True, **st})
             if path == "/api/rules":
                 return self._json({"ok": True, "rules": [{**r, "title": named(r.get("name"))} for r in hub.rules.list()], "history": hub.rules.history[-30:],
-                                   "examples": example_rules()})
+                                   "examples": [{**e, "title": named(e.get("name"))} for e in example_rules()]})
             if path == "/api/jobs":
                 return self._json({"ok": True, "jobs": [{**j, "title": named(j.get("name"))} for j in hub.jobs.list()], "history": hub.jobs.history[-30:],
-                                   "examples": example_jobs(), "enabled": hub.config.jobs_enabled})
+                                   "examples": [{**e, "title": named(e.get("name"))} for e in example_jobs()], "enabled": hub.config.jobs_enabled})
             if path == "/api/backups":
                 st = hub.backups.status()
                 st["snapshots"] = hub.backups.list_snapshots()[-50:]

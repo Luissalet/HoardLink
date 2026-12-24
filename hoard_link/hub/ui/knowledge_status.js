@@ -42,6 +42,7 @@
     idle: ['en espera', 'idle'], waiting: ['en espera', 'waiting'], running: ['trabajando', 'working'],
     complete: ['al día', 'up to date'], available: ['disponible', 'available'], unavailable: ['sin modelo', 'no model'],
     error: ['con error', 'failed'],
+    no_model: ['sin modelo', 'no model'], embedding_unavailable: ['el modelo no contesta', 'the model does not answer'],
   };
   const pick = (table, key) => (table[key] ? tr(...table[key]) : key);
   const locale = () => (lang() === 'es' ? 'es-ES' : 'en-GB');

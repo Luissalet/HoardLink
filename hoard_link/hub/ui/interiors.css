@@ -5,7 +5,7 @@
 #hub-content button, #hub-content select, #hub-content input, #hub-content textarea,
 dialog button, dialog input, dialog select { font: inherit; font-size: var(--hub-fs-3, 16px); }
 #hub-content button, #hub-content select, dialog button, dialog select { min-height: 38px; }
-#hub-content input:not([type=checkbox]):not([type=radio]), #hub-content select,
+#hub-content input:not([type=checkbox]):not([type=radio]), #hub-content select, #hub-content textarea,
 dialog input:not([type=checkbox]), dialog select { background: var(--bg-2); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 9px 11px; min-width: 0; max-width: 100%; }
 #hub-content .hint { font-size: var(--hub-fs-2, 14px); line-height: 1.6; }
 #hub-content .tab-tools { align-items: center; gap: 12px; }

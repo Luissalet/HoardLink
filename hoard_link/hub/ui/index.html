@@ -96,8 +96,8 @@
   <div id="family-body" class="family-body">
     <div id="tab-events" class="tab-body">
       <div class="tab-tools">
-        <input id="events-filter" type="search" placeholder="type glob (scribe.*, agent.call)…" autocomplete="off">
-        <input id="events-source" type="search" placeholder="source" autocomplete="off" class="narrow">
+        <input id="events-filter" type="search" data-i18n-ph="ph_event" placeholder="Kind (kafka.*, agent.call)" autocomplete="off">
+        <input id="events-source" type="search" data-i18n-ph="ph_source" placeholder="Application" autocomplete="off" class="narrow">
         <button id="events-emit" class="ghost small" data-i18n="f_emit_test">Emit test event</button>
         <span id="events-live" class="live" title="Server-Sent Events">● live</span>
       </div>
@@ -145,7 +145,7 @@
       </div>
       <div class="tab-tools">
         <span id="repos-filters" class="repo-chips"></span>
-        <input id="repos-filter" type="search" placeholder="repo, branch, issue…" autocomplete="off" class="narrow">
+        <input id="repos-filter" type="search" data-i18n-ph="ph_repo" placeholder="Repository, branch, issue" autocomplete="off" class="narrow">
       </div>
       <div id="repos-table" class="audit repos"></div>
     </div>

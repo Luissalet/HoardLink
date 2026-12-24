@@ -20,6 +20,7 @@
     held_duplicate: { es: "Repetido", en: "Duplicate" },
     held_digest: { es: "Para el resumen", en: "For the digest" },
     held_rate: { es: "Demasiados", en: "Rate limit" },
+    held_silent: { es: "Sin molestar", en: "Silent" },
     held_disabled: { es: "Desactivado", en: "Disabled" },
     search: { es: "Buscar…", en: "Search…" },
     mark_all: { es: "Marcar todo como visto", en: "Mark all as seen" },

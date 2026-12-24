@@ -26,7 +26,7 @@
       pruned: (r) => `dropped ${r.dropped_snapshots.length} snapshots, freed ${fmtBytes(r.bytes_freed)}`,
       audit_summary: (s) => `${s.apps} apps · ${s.running} running · shared contract ${s.shared_contract.length} · per-tool ${s.per_tool_contract.length} · no events ${s.no_events.length} · ${fmtBytes(s.data_bytes)} of data`,
       col: { app: "app", state: "state", contract: "contract", token: "token", events: "events", lib: "hoard_link", data: "data", git: ".gitignore", tools: "tools" },
-      next: "next", last: "last", never: "never", at: "at", every: "every", ran: "ran", skipped: "skipped",
+      next: "next", last: "last", never: "never", failed: "failed", ph_event: "Kind (kafka.*, agent.call)", ph_source: "Application", ph_repo: "Repository, branch, issue", at: "at", every: "every", ran: "ran", skipped: "skipped",
       f_repos: "Repos", f_repos_refresh: "Refresh", close: "Close",
       r_copy_push: "Copy push command", r_fetch: "Fetch", r_folder: "Open folder", r_github: "View on GitHub",
       r_f_all: "All", r_f_unpushed: "Unpushed", r_f_never: "Never pushed", r_f_dirty: "Uncommitted", r_f_drift: "Drift", r_f_ci: "CI",
@@ -63,7 +63,7 @@
       pruned: (r) => `borradas ${r.dropped_snapshots.length} copias, liberados ${fmtBytes(r.bytes_freed)}`,
       audit_summary: (s) => `${s.apps} apps · ${s.running} en marcha · contrato compartido ${s.shared_contract.length} · por herramienta ${s.per_tool_contract.length} · sin eventos ${s.no_events.length} · ${fmtBytes(s.data_bytes)} de datos`,
       col: { app: "app", state: "estado", contract: "contrato", token: "token", events: "eventos", lib: "hoard_link", data: "datos", git: ".gitignore", tools: "tools" },
-      next: "próxima", last: "última", never: "nunca", at: "a las", every: "cada", ran: "ejecutada", skipped: "saltada",
+      next: "próxima", last: "última", never: "nunca", failed: "ha fallado", ph_event: "Tipo (kafka.*, agent.call)", ph_source: "Aplicación", ph_repo: "Repositorio, rama, incidencia", at: "a las", every: "cada", ran: "ejecutada", skipped: "saltada",
       f_repos: "Repos", f_repos_refresh: "Actualizar", close: "Cerrar",
       r_copy_push: "Copiar comando de push", r_fetch: "Fetch", r_folder: "Abrir carpeta", r_github: "Ver en GitHub",
       r_f_all: "Todos", r_f_unpushed: "Con pendientes", r_f_never: "Sin push", r_f_dirty: "Cambios sin commitear", r_f_drift: "Deriva", r_f_ci: "CI",
@@ -101,7 +101,7 @@
     if (detail) e.appendChild(el("small", "", detail));
     box.appendChild(e); setTimeout(() => e.remove(), kind === "err" ? 9000 : 4500);
   }
-  function localize() { for (const root of ["#family-panel", "#edit-dialog", "#repo-dialog"]) $(root).querySelectorAll("[data-i18n]").forEach((e) => { e.textContent = t(e.dataset.i18n); }); }
+  function localize() { for (const root of ["#family-panel", "#edit-dialog", "#repo-dialog"]) $(root).querySelectorAll("[data-i18n]").forEach((e) => { e.textContent = t(e.dataset.i18n); }); for (const e of document.querySelectorAll("#family-panel [data-i18n-ph]")) { e.placeholder = t(e.dataset.i18nPh); e.setAttribute("aria-label", e.placeholder); } }
 
   // ---- tabs ------------------------------------------------------------------------------
   let tab = (() => { try { return localStorage.getItem("hub.ftab") || "events"; } catch (e) { return "events"; } })();
@@ -250,13 +250,17 @@
     if(a.kind==='profile_stop')return (es?'Parar grupo ':'Stop group ')+a.name;
     if(a.kind==='brain')return (es?'Escribir en el Cerebro: ':'Write to the Brain: ')+[a.entity&&(es?'entidad':'entity'),a.note&&(es?'nota':'note'),(a.links||[]).length&&(es?'enlaces':'links')].filter(Boolean).join(' + ');
     if (a.kind === "tool") return `${a.app}.${a.tool}${a.args && Object.keys(a.args).length ? "(" + Object.keys(a.args).join(", ") + ")" : ""}`;
-    if (a.kind === "hub") return `hub.${a.tool}`;
-    if (a.kind === "event") return `emit ${a.type}`;
+    const hubTools = { hub_notify: ["Avisarme", "Notify me"], hub_today_digest: ["Enviar el resumen", "Send the digest"], hub_backup_prune: ["Quitar las copias viejas", "Remove old backups"], hub_repos_refresh: ["Mirar los repositorios", "Check the repositories"], hub_media_import: ["Guardar el archivo en su app", "Save the file in its app"] };
+    if (a.kind === "hub") return hubTools[a.tool]?.[es ? 0 : 1] || `hub.${a.tool}`;
+    if (a.kind === "event") return a.type === "digest.item" ? (es ? "Llevarlo al resumen" : "Add it to the digest") : (es ? "Publicar el evento " : "Publish the event ") + a.type;
     if (a.kind && a.kind.endsWith("_app")) return `${a.kind} ${a.app}`;
     if (a.kind && a.kind.startsWith("profile_")) return `${a.kind} ${a.name}`;
     return a.kind || "?";
   }
-  function stripRuntime(r) { const c = { ...r }; for (const k of ["runs", "last", "created_ts", "skipped", "last_run_ts", "next_run_ts", "running", "id"]) delete c[k]; return c; }
+  const titleOf = (r) => (r.title && typeof r.title === "object" ? r.title[langOf()] : "") || r.name || r.id;
+  const DAY_NAMES = { mon: ["lun", "Mon"], tue: ["mar", "Tue"], wed: ["mié", "Wed"], thu: ["jue", "Thu"], fri: ["vie", "Fri"], sat: ["sáb", "Sat"], sun: ["dom", "Sun"], weekdays: ["de lunes a viernes", "Monday to Friday"], weekends: ["sábado y domingo", "Saturday and Sunday"] };
+  const daysText = (days) => [].concat(days || []).map((d) => DAY_NAMES[String(d).toLowerCase()]?.[langOf() === "es" ? 0 : 1] || d).join(", ");
+  function stripRuntime(r) { const c = { ...r }; for (const k of ["runs", "last", "created_ts", "skipped", "last_run_ts", "next_run_ts", "running", "id", "title"]) delete c[k]; return c; }
 
   // ---- rules ---------------------------------------------------------------------------------------
   function renderList(kind, items, examples, history) {
@@ -265,26 +269,26 @@
     for (const r of items) {
       const card = el("div", "rule" + (r.enabled === false ? " off" : ""));
       const left = el("div");
-      left.appendChild(el("div", "r-name", r.name || r.id));
+      left.appendChild(el("div", "r-name", titleOf(r)));
       if (kind === "rules") {
         const names={'links.watch.new':['Cuando se encuentra un enlace nuevo','When a watch finds a new link'],'hub.app.started':['Cuando se inicia una aplicación','When an application starts'],'hub.app.stopped':['Cuando se para una aplicación','When an application stops'],'agent.write':['Cuando un agente guarda un cambio','When an agent saves a change'],'agent.undo':['Cuando un agente deshace un cambio','When an agent undoes a change']};
         left.appendChild(el('div','r-when',names[r.when?.type]?.[langOf()==='es'?0:1] || (langOf()==='es'?'Evento personalizado · consulta los detalles':'Custom event · see details')));
       }
-      else left.appendChild(el("div", "r-when", (r.every ? `${t("every")} ${r.every}` : `${t("at")} ${r.at}${r.days ? " " + JSON.stringify(r.days) : ""}`) + (r.next_run_ts ? ` · ${t("next")} ${fmtTs(r.next_run_ts)}` : "")));
+      else left.appendChild(el("div", "r-when", (r.every ? `${t("every")} ${r.every}` : `${t("at")} ${r.at}${r.days ? " " + daysText(r.days) : ""}`) + (r.next_run_ts ? ` · ${t("next")} ${fmtTs(r.next_run_ts)}` : "")));
       left.appendChild(el("div", "r-then", "→ " + (r.then || []).map(describeAction).join(" ; ")));
       const last = r.last;
-      left.appendChild(el("div", "r-last " + (last ? (last.ok ? "ok" : "bad") : ""), last ? `${t("last")} ${fmtTs(last.ts)} · ${last.ok ? "ok" : (last.error || "failed")} · ${last.ms} ms · ${t("ran")} ${r.runs}${r.skipped ? ` · ${t("skipped")} ${r.skipped}` : ""}` : `${t("last")}: ${t("never")}`));
-      if (r.note) left.appendChild(el("div", "hint", r.note));
+      left.appendChild(el("div", "r-last " + (last ? (last.ok ? "ok" : "bad") : ""), last ? `${t("last")} ${fmtTs(last.ts)} · ${last.ok ? "ok" : (last.error || t("failed"))} · ${last.ms} ms · ${t("ran")} ${r.runs}${r.skipped ? ` · ${t("skipped")} ${r.skipped}` : ""}` : `${t("last")}: ${t("never")}`));
+      if (r.note && !(langOf() === "es" && r.title && typeof r.title === "object")) left.appendChild(el("div", "hint", r.note));
       const technical=el('details','hub-rule-tech');technical.appendChild(el('summary','',langOf()==='es'?'Detalles técnicos':'Technical details'));technical.appendChild(el('pre','',JSON.stringify(stripRuntime(r),null,2)));left.appendChild(technical);
       card.appendChild(left);
       const acts = el("div", "r-actions");
       const b = (label, cls, fn) => { const x = el("button", cls, label); x.onclick = fn; acts.appendChild(x); };
       b(t("run"), "small", async () => {
         const res = await api(`/api/${kind}/${encodeURIComponent(r.id)}/run`, kind === "rules" ? { type: (r.when && r.when.type && !r.when.type.includes("*")) ? r.when.type : "manual.test", data: {} } : {});
-        toast(res.ok ? `${r.name}: ok · ${res.ms} ms` : `${r.name}: ${res.error || (res.results || []).filter((x) => !x.ok).map((x) => x.error).join("; ")}`, res.ok ? "ok" : "err");
+        toast(res.ok ? `${titleOf(r)}: ok · ${res.ms} ms` : `${titleOf(r)}: ${res.error || (res.results || []).filter((x) => !x.ok).map((x) => x.error).join("; ")}`, res.ok ? "ok" : "err");
         loaders[kind]();
       });
-      b(t("edit"), "small ghost", () => editJson(`${r.name || r.id}`, t(kind === "rules" ? "edit_rule_hint" : "edit_job_hint"), stripRuntime(r), async (v) => { const res = await api(`/api/${kind}/${encodeURIComponent(r.id)}/update`, v); if (res.ok) loaders[kind](); return res; }, {kind,object_id:r.id}));
+      b(t("edit"), "small ghost", () => editJson(titleOf(r), t(kind === "rules" ? "edit_rule_hint" : "edit_job_hint"), stripRuntime(r), async (v) => { const res = await api(`/api/${kind}/${encodeURIComponent(r.id)}/update`, v); if (res.ok) loaders[kind](); return res; }, {kind,object_id:r.id}));
       b(r.enabled === false ? t("enable") : t("disable"), "small ghost", async () => { await api(`/api/${kind}/${encodeURIComponent(r.id)}/update`, { enabled: r.enabled === false }); loaders[kind](); });
       b(t("remove"), "small ghost danger", async () => { if (!confirm(t("confirm_remove"))) return; await api(`/api/${kind}/${encodeURIComponent(r.id)}/remove`, {}); loaders[kind](); });
       card.appendChild(acts);
@@ -298,14 +302,14 @@
     }
     for (const e of examples || []) {
       const row = el("div", "ex");
-      row.appendChild(el("span", "", `${e.name}: ${(e.then || []).map(describeAction).join(" ; ")}${e.note ? " — " + e.note : ""}`));
+      row.appendChild(el("span", "", `${titleOf(e)}: ${(e.then || []).map(describeAction).join(" ; ")}${e.note && !(langOf() === "es" && typeof e.title === "object") ? " — " + e.note : ""}`));
       const use = el("button", "small ghost", t("use"));
-      use.onclick = () => editJson(e.name, t(kind === "rules" ? "edit_rule_hint" : "edit_job_hint"), e, async (v) => { const res = await api(`/api/${kind}`, v); if (res.ok) loaders[kind](); return res; });
+      use.onclick = () => editJson(titleOf(e), t(kind === "rules" ? "edit_rule_hint" : "edit_job_hint"), (({ title, ...plain }) => plain)(e), async (v) => { const res = await api(`/api/${kind}`, v); if (res.ok) loaders[kind](); return res; });
       row.appendChild(use); ex.appendChild(row);
     }
     const h = $(`#${kind}-history`); h.innerHTML = "";
     for (const run of (history || []).slice().reverse().slice(0, 12)) {
-      const line = el("div", run.ok ? "ok" : "bad", `${fmtTime(run.ts)} ${run.name || run.rule || run.job}${run.event_type ? " ← " + run.event_type : ""} · ${run.ok ? "ok" : "failed"} · ${run.ms} ms · ` + (run.results || []).map((x) => `${x.kind}${x.tool ? ":" + x.tool : ""}${x.type ? ":" + x.type : ""}=${x.ok ? "ok" : (x.error || "err")}`).join(", "));
+      const line = el("div", run.ok ? "ok" : "bad", `${fmtTime(run.ts)} ${run.name || run.rule || run.job}${run.event_type ? " ← " + run.event_type : ""} · ${run.ok ? "ok" : t("failed")} · ${run.ms} ms · ` + (run.results || []).map((x) => `${x.kind}${x.tool ? ":" + x.tool : ""}${x.type ? ":" + x.type : ""}=${x.ok ? "ok" : (x.error || "err")}`).join(", "));
       h.appendChild(line);
     }
     $(`#${kind}-badge`).textContent = items.length ? String(items.length) : "";
