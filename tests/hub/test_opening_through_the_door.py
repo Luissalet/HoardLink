@@ -94,6 +94,7 @@ def door(tmp_path, monkeypatch):
 
 
 READY = "window.hoardGestures?.openThing && document.querySelector('hoard-gestures')"
+HUB = "window.hubOpenApplication && window.HubOpenUri"
 
 
 @pytest.mark.parametrize("phone", [True, False])
@@ -106,35 +107,37 @@ def test_everything_opens_where_the_person_is(door, phone):
         context = browser.new_context(locale="es-ES", **({"viewport": {"width": 390, "height": 800}, "has_touch": True, "is_mobile": True} if phone else {"viewport": {"width": 1200, "height": 800}}))
         page, address = context.new_page(), door["address"]
         page.goto(address["hub"] + "/#hub/search")
-        page.wait_for_function(READY + " && window.HubAway")
+        page.wait_for_function(HUB)
 
         def goes(where, app, run):
-            """What ``run`` opens: the page inside the Hub on a phone, a tab of its own on a computer."""
+            """What ``run`` opens: this same page on a phone, a tab of its own on a computer."""
             if phone:
                 where.evaluate(run)
-                for _ in range(150):
-                    found = next((f for f in page.frames if f.url.startswith(address[app])), None)
-                    if found:
-                        break
-                    page.wait_for_timeout(100)
+                where.wait_for_url(address[app] + "/**")
+                found = where
             else:
                 with context.expect_page() as opened:
                     where.evaluate(run)
                 found = opened.value
-            found.wait_for_function(READY)
+            found.wait_for_function(READY)                                                # the app's own page and its shared pieces
             return found
 
-        document = goes(page, "kafka", "() => { hoardGestures.openThing({uri: 'hoard://kafka/document/7', title: 'La póliza'}); }")
+        document = goes(page, "kafka", "() => { HubOpenUri.open('hoard://kafka/document/7'); }")
         assert document.url == address["kafka"] + "/#/documents/7"
         link = goes(document, "links", "() => { hoardGestures.openThing({uri: 'hoard://links/link/3', title: 'Faros'}); }")      # asked by an app, through its own server
         assert link.url == address["links"] + "/#/link/3"
         app, path, body = next(a for a in door["asked"] if a[1] == "/api/open")
         assert (app, body["uri"], body["mode"]) == ("kafka", "hoard://links/link/3", "page")
         if phone:
-            assert page.locator(".aw header b").inner_text() == "Links"
-            page.locator(".aw header button").click()
-            page.locator(".aw").wait_for(state="detached")
-            assert page.url.startswith(address["hub"])
+            page.go_back()                                                                # the phone's own gesture undoes the way
+            page.wait_for_url(address["kafka"] + "/#/documents/7")
+            page.go_back()
+            page.wait_for_url(address["hub"] + "/**")
+            page.wait_for_function(HUB)
         assert goes(page, "links", "() => { hubOpenApplication('links'); }").url == address["links"] + "/"
+        if phone:
+            page.go_back()
+            page.wait_for_function(HUB)
+        assert goes(page, "links", "() => { HubOpenUri.open('hoard://links/link/3'); }").url == address["links"] + "/#/link/3"      # what the Hub's own pages list
         assert not door["windows"]                                                        # and nothing came up on the computer at home
         browser.close()

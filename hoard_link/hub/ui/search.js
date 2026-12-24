@@ -1177,8 +1177,7 @@
     if (h.url) { openUrl(h.url); return; }
     const appId = g?.knowledge ? h.app : g?.app;
     if (!appId || g?.own) return;
-    const r = await api(`/api/apps/${encodeURIComponent(appId)}/open`, { mode: "window" });
-    if (!r.ok) toast(r.error || "error", "err");
+    await window.hubOpenApplication?.(appId);
   }
 
   function confirmStart(row, ask, go) {

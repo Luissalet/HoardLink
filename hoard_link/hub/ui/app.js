@@ -529,11 +529,26 @@
     stateFilter = 'all'; categoryFilter = 'todas'; filter = id; $('#search').value = id; $('#app-state-filter').value = 'all'; render();
     document.querySelectorAll('.hub-app-categories button').forEach((b,i)=>b.setAttribute('aria-pressed',String(i===0)));
   };
+  // Where what is opened comes up. On the Hub's computer the Hub opens a window; a phone, or a browser that looks at the Hub from
+  // another computer, goes there itself, because a window would come up at home (the same rule as hoard_link/ui/gestures.js).
+  const loops = (host) => /^(localhost|127\.0\.0\.1|\[?::1\]?)$|\.localhost$/.test(host), finger = () => matchMedia("(pointer: coarse)").matches;
+  window.hubPlace = {
+    mode: () => (finger() || !loops(location.hostname) ? "page" : "window"),
+    go(answer) {
+      if (!answer?.url || answer.opened || (answer.mode !== "url" && this.mode() === "window")) return false;
+      const to = new URL(answer.url, location.href); if (loops(to.hostname) && !loops(location.hostname)) to.hostname = location.hostname;
+      // the name tells the app that it is seen from another machine, so that what it opens comes here too
+      const tab = finger() ? null : window.open(to.href, loops(location.hostname) ? "_blank" : `hoard-${answer.app || to.port}`);
+      if (tab) tab.opener = null; else location.assign(to.href);
+      return true;
+    },
+  };
   window.hubOpenApplication = async (id) => {
     if (busy.has(id)) return;
     selectedApp = id; busy.add(id); render();
     try {
-      const result = await api(`/api/apps/${encodeURIComponent(id)}/open`, {mode:"window"});
+      const result = await api(`/api/apps/${encodeURIComponent(id)}/open`, {mode: window.hubPlace.mode()});
+      if (result.ok && window.hubPlace.go(result)) return;
       toast(result.ok ? t("opened") : result.error || "error", result.ok ? "ok" : "err");
     } catch (e) { toast(String(e), "err"); }
     finally { busy.delete(id); await refresh(); }

@@ -17,6 +17,7 @@
 
   const es = () => { try { return (localStorage.getItem('hub.lang') || navigator.language || 'en').startsWith('es'); } catch (_) { return false; } };
   const tr = (a, b) => es() ? a : b;
+  const here = () => window.hubPlace?.mode() || 'window';
   const say = note => note?.[es() ? 'es' : 'en'] || '';
   const fold = value => String(value).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
   const WORD = /[\p{L}\p{N}_]/u;
@@ -56,18 +57,19 @@
     async recall(q, {limit = 8, passages = true, signal} = {}) {
       return json(await fetch('/api/open/recall?' + qs({q, limit, passages: passages ? 1 : 0}), {signal}));
     },
-    /** Opens it in the app's own window; a stopped app is started first only with start: true. */
-    async open(uri, locator, {start = false, mode = 'window', title, origin} = {}) {
+    /** Opens it in the app's own window, or in this page on a phone and in a browser that looks at the Hub from another
+        computer; a stopped app is started first only with start: true. */
+    async open(uri, locator, {start = false, mode = here(), title, origin} = {}) {
       const result = await json(await fetch('/api/open', {method: 'POST', headers: {'Content-Type': 'application/json'},
         body: JSON.stringify({uri, locator: locator || undefined, start, mode, title: title || undefined,
           origin: origin || undefined})}));
-      if (result?.ok) window.HubTodayHome?.resumeChanged?.();
+      if (result?.ok) { window.HubTodayHome?.resumeChanged?.(); if (mode === 'page') window.hubPlace?.go(result); }
       return result;
     },
     /** Opens a resolved hit ({uri, locator, open: {action, ok, note...}}) and says how it went in a toast; the one
         path the palette and the Search tab share. A stopped app is started first when the hit says action: start, so
         the caller asks before calling this. Resolves to the POST answer, or null when nothing was sent. */
-    async openHit(hit, {mode = 'window', origin} = {}) {
+    async openHit(hit, {mode = here(), origin} = {}) {
       const toast = window.hubToast || (() => {});
       const where = hit?.open || {};
       if (where.ok === false || where.action === 'unavailable') { toast(say(where.note) || where.error || tr('No se puede abrir', 'Cannot open'), 'err'); return null; }
@@ -97,7 +99,7 @@
     },
     /** Opens the memory's page of a hit in the memory's own window (POST /api/open {target: "memory"}); the owning app
         is neither started nor opened. Resolves to the POST answer, or null when there is no such page. */
-    async openMemory(hit, {mode = 'window'} = {}) {
+    async openMemory(hit, {mode = here()} = {}) {
       const toast = window.hubToast || (() => {});
       if (!this.memoryPage(hit?.open)) { toast(tr('La memoria central no puede mostrar este elemento ahora', 'The central memory cannot show this item now'), 'err'); return null; }
       let res = null;
@@ -106,7 +108,7 @@
           body: JSON.stringify({uri: hit.uri, locator: hit.locator || undefined, target: 'memory', mode, title: hit.title || undefined})}));
         if (!res.ok) toast(res.error || tr('No se pudo abrir', 'Could not open'), 'err');
         else {
-          window.HubTodayHome?.resumeChanged();
+          window.HubTodayHome?.resumeChanged(); if (mode === 'page') window.hubPlace?.go(res);
           toast(tr(`Abierto en ${res.opened_app_name || 'la memoria central'}`, `Opened in ${res.opened_app_name || 'the central memory'}`), 'ok', hit.title || '');
         }
       } catch (error) { toast(String(error), 'err'); }
