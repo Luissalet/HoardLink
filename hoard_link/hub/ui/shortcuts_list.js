@@ -211,11 +211,14 @@ async function edit(start, written = null) {
       return box;
     }
     const WORDS = {write: [['text', 'Qué escribir', 'What to write', 'textarea']], notify: [['title', 'Título', 'Title', 'text'], ['body', 'Texto', 'Text', 'textarea']], faustus: [['text', 'Qué le pides', 'What you ask', 'textarea']], order: [['text', 'Qué encargas', 'What you order', 'textarea']], save: [['folder', 'Carpeta', 'Folder', 'text']], procedure: [['procedure', 'Procedimiento', 'Procedure', 'text']], open: [], tray: []};
+    /** A field that only carries on what comes from before says so in words; left empty it means the same. */
+    const COMES = {'${result.title}': ['El título de lo que llegue', 'The title of what arrives'], '${result.text}': ['El texto de lo que llegue', 'The text of what arrives']};
+    const plain = (label, value) => { const box = COMES[value] && label.querySelector('input, textarea'); if (box) { box.value = ''; box.placeholder = tr(...COMES[value]); } return label; };
     function steps() {
       const box = el('ol', 'pg-lines');
       doc.steps.forEach((step, i) => {
         const about = el('b', '', text(stepNames[i])); about.dataset.step = i;
-        const parts = (WORDS[step.do] || []).map(([key, es, en, type]) => wide(bound(tr(es, en), step, key, type)));
+        const parts = (WORDS[step.do] || []).map(([key, es, en, type]) => wide(plain(bound(tr(es, en), step, key, type), step[key])));
         for (const rule of step.do === 'if' ? step.all || [] : []) parts.push(bound(tr('Si el resultado contiene', 'If the result contains'), rule, 'value'));
         box.append(node('li', '', node('div', 'pg-line', about, node('div', 'pg-actions',
           i ? button(tr('Subir', 'Move up'), () => { doc.steps.splice(i - 1, 0, doc.steps.splice(i, 1)[0]); stepNames = []; paint(); changed(); }, 'ghost small') : null,
