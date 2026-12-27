@@ -1,7 +1,7 @@
 # The workshop (facet `workshop`)
 
-What the DGX Sparks are for right now: the language model, or a workshop for agents and heavy jobs. Page: System → Sparks
-(`#hub/workshop`). Prometheus moves the machines and runs the heavy jobs, on the Spark where it lives, so that part also
+What the DGX Sparks are for right now: the language model, or a workshop for agents and heavy jobs. Page: **Taller** in the menu
+(`#hub/workshop`); without Sparks, among the pages of System. Prometheus moves the machines and runs the heavy jobs, on the Spark where it lives, so that part also
 works from the phone with this computer off (`docs/WORKSHOP.md` of Prometheus). The Hub adds what needs this computer: its
 repositories, the agents of the Agora and bringing their work back.
 

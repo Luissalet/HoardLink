@@ -172,3 +172,34 @@ def test_home_shows_a_line_for_each_spark_and_where_faustus_is(house, page, tmp_
     finally:
         server.shutdown()
         server.server_close()
+
+
+def test_the_workshop_is_in_the_menu_of_who_has_sparks(house, page, monkeypatch):  # noqa: F811
+    house.facet._refresh = lambda: None
+    house.hub.placement._refresh_remote_health = lambda: None
+    server = serve(house.hub)
+    try:
+        page.goto(ui_url(house.hub, "/#hub/home"))
+        item = page.locator('#hub-navigation a[href="#hub/workshop"]')
+        item.wait_for()
+        assert item.inner_text().strip() == "Taller"
+        item.click()
+        page.locator("#tab-workshop").wait_for()
+        assert page.locator("#hub-page-title").inner_text() == "Taller" and item.get_attribute("aria-current") == "page"
+        assert page.locator("#hub-breadcrumb").is_hidden() and page.locator("#hub-context-tools").is_hidden()
+        page.reload()                                                     # at once, without waiting for the first reading
+        item.wait_for()
+        page.locator('#hub-navigation a[href="#hub/system"]').click()
+        page.locator(".hub-local-nav").wait_for()
+        assert page.locator('.hub-local-nav a[href="#hub/workshop"]').count() == 0          # it is in one place
+        monkeypatch.setattr(house.hub.facet("workshop").shell, "sparks", lambda: [])
+        house.hub.placement._update(location="pc", node=None)
+        monkeypatch.setattr(house.hub.placement, "_placement_nodes", lambda current: {})
+        house.hub.invalidate_snapshot()
+        page.reload()
+        item.wait_for(state="detached", timeout=20000)
+        page.locator('.hub-local-nav a[href="#hub/workshop"]').wait_for()                    # without Sparks its page is still reached from System
+        assert page.problems == []
+    finally:
+        server.shutdown()
+        server.server_close()

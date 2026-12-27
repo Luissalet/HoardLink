@@ -262,7 +262,7 @@
     list = root.querySelector('.en-lista'); layer = root.querySelector('.en-capa'); drawn.clear(); draw();
   }
   H.register('workshop', {
-    placement: 'tab', label: {es: 'Sparks', en: 'Sparks'}, order: 7,
+    placement: 'tab', label: {es: 'Taller', en: 'Workshop'}, order: 7,
     copilot: {context: () => ({active_objects: [...open].filter(id => !id.includes('/')).map(id => ({type: 'workshop_order', id})), view: {section: 'workshop'}, pending_forms: []}), refresh: load},
     mount(container) {
       root = el('div', 'en-pagina'); container.replaceChildren(root); build();

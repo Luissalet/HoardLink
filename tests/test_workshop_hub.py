@@ -329,8 +329,8 @@ def test_the_page_says_everything_in_both_languages_and_stands_next_to_the_machi
         assert f"{state}: " in js, state
     menu = (ui / "navigation.js").read_text(encoding="utf-8")
     groups = dict(re.findall(r"id: '(\w+)', label:[^\n]*?facets: \[([^\]]*)\]", menu))
-    assert "'resources'" in groups["system"] and not any("'workshop'" in g for name, g in groups.items() if name != "system")
-    assert "group.id==='system'" in menu                    # what no group names stands in System, with the machines
+    assert "'resources'" in groups["system"] and not any("'workshop'" in g for name, g in groups.items() if name != "workshop")
+    assert "group.id==='system'" in menu                    # what no group names stands in System: there it is without Sparks
 
 
 def test_an_agent_reports_through_a_tool(shell, prometheus):  # noqa: F811

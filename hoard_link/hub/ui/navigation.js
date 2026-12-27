@@ -19,6 +19,7 @@
     communication: '<path d="M21 4H3v13h5v4l5-4h8Z"/><path d="M7 8h10M7 12h6"/>',
     automation: '<path d="m13 2-9 12h7l-1 8 10-12h-7Z"/>',
     system: '<rect x="5" y="5" width="14" height="14" rx="2"/><path d="M9 9h6v6H9ZM9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3m14-6h3m-3 6h3"/>',
+    workshop: '<path d="M20.5 6.2 17 9.7 14.3 7l3.5-3.5a5 5 0 0 0-6.6 6.2l-7.6 7.6a1.9 1.9 0 0 0 2.7 2.7l7.6-7.6a5 5 0 0 0 6.6-6.2Z"/>',
     search: '<circle cx="10" cy="10" r="6"/><path d="m15 15 6 6"/>',
     arrow: '<path d="M4 12h16m-6-6 6 6-6 6"/>',
   };
@@ -38,6 +39,15 @@
     {id: 'automation', label: ['Automatización', 'Automation'], facets: ['jobs', 'rules', 'shortcuts', 'can', 'modes', 'work', 'flows', 'taste', 'prose', 'purchases'], description: ['Trabajos, reglas, tareas programadas y compras.', 'Work, rules, scheduled jobs and purchases.']},
     {id: 'system', label: ['Sistema', 'System'], defaultView: 'resources', facets: ['resources', 'services', 'knowledge_status', 'capabilities', 'skills', 'agent_sessions', 'repos', 'compiled_ui', 'integration', 'events', 'trace_graph', 'map', 'faults', 'model', 'app_host', 'backups', 'yesterday', 'audit', 'web', 'screens'], description: ['Recursos, servidores y mantenimiento del entorno compartido.', 'Resources, servers and shared environment maintenance.']},
   ];
+  // The workshop has a place of its own in the menu of whoever has Sparks; without them its page stays among the ones of System.
+  const workshopGroup = {id: 'workshop', label: ['Taller', 'Workshop'], facets: ['workshop'], description: ['Qué hace cada Spark ahora, los encargos a agentes y los trabajos en marcha.', 'What each Spark is doing now, the orders for agents and the jobs under way.']};
+  function setWorkshop(on) {
+    if (on === groups.includes(workshopGroup)) return false;
+    if (on) groups.splice(groups.length - 1, 0, workshopGroup); else groups.splice(groups.indexOf(workshopGroup), 1);
+    try { localStorage.setItem('hub.workshop', on ? '1' : '0'); } catch (_) { /* private mode: it comes with the first reading */ }
+    return true;
+  }
+  try { setWorkshop(localStorage.getItem('hub.workshop') === '1'); } catch (_) { /* private mode */ }
   const descriptions = {
     desk: ['Las cosas de tus apps, por proyecto o por día, y cómo estaban otro día.', 'The things of your apps, by project or by day, and how they were another day.'],
     notify: ['Avisos de tus aplicaciones, con filtros de estado y esfera.', 'Notifications from your apps, filtered by state and sphere.'],
@@ -89,7 +99,7 @@
   const labels = value => es() ? value[0] : value[1];
   const facetButtons = () => [...document.querySelectorAll('#family-tabs .tab')];
   function facetLabel(id) {
-    const plain = {today:['Agenda','Agenda'],jobs:['Programaciones','Schedules'],rules:['Cuando ocurra algo','When something happens'],work:['Historial de ejecuciones','Run history'],resources:['Estado y conexiones','Status and connections'],agent_sessions:['Actividad de agentes','Agent activity'],refs:['Relaciones y enlaces','Relationships and links'],repos:['Código y repositorios','Code and repositories'],audit:['Diagnóstico','Diagnostics']};
+    const plain = {workshop:['Taller','Workshop'],today:['Agenda','Agenda'],jobs:['Programaciones','Schedules'],rules:['Cuando ocurra algo','When something happens'],work:['Historial de ejecuciones','Run history'],resources:['Estado y conexiones','Status and connections'],agent_sessions:['Actividad de agentes','Agent activity'],refs:['Relaciones y enlaces','Relationships and links'],repos:['Código y repositorios','Code and repositories'],audit:['Diagnóstico','Diagnostics']};
     if (plain[id]) return labels(plain[id]);
     return id === 'resources' ? tr('Recursos', 'Resources') : $('#family-tabs .tab[data-tab="' + id + '"] b')?.textContent || id;
   }
@@ -129,7 +139,7 @@
     // Three labelled sections: your own work, the tools you run, the shared environment.
     const sections = [
       [tr('Tu espacio', 'Your space'), ['home', 'pending_decisions', 'orders', 'projects', 'communication', 'search']],
-      [tr('Herramientas', 'Tools'), ['apps', 'automation']],
+      [tr('Herramientas', 'Tools'), ['apps', 'automation', ...(groups.includes(workshopGroup) ? ['workshop'] : [])]],
       [tr('Entorno', 'Environment'), ['system']],
     ];
     for (const [title, ids] of sections) {
@@ -184,7 +194,7 @@
       } box.append(nav); return;
     }
     const group = groups.find(g => g.id === route || g.facets?.includes(activeView())) || (facetButtons().some(b=>b.dataset.tab===activeView())?groups.find(g=>g.id==='system'):null);
-    box.hidden=!group?.facets; if(box.hidden) return;
+    box.hidden=!group?.facets || group===workshopGroup; if(box.hidden) return;
     const nav=node('nav','hub-local-nav'); nav.setAttribute('aria-label',tr('Herramientas de ','Tools in ')+labels(group.label));
     const ids=[...group.facets,...facetButtons().filter(b => !groups.some(g => g.facets?.includes(b.dataset.tab)) && b.dataset.tab!=='agora').map(b=>b.dataset.tab).filter(()=>group.id==='system')];
     for (const id of ids) {
@@ -557,7 +567,7 @@
       const q=query.trim().toLocaleLowerCase();if(!q)return [];
       return [...apps.filter(a=>window.HubDiscovery.matches(a,q)).map(a=>({title:a.name,description:window.HubDiscovery.description(a,es()),app_id:a.id,href:'#hub/apps'})),
         ...spaces.filter(s=>[s.title,s.description].join(' ').toLocaleLowerCase().includes(q)).map(s=>({title:s.title,description:tr('Proyecto','Project'),href:'?space_id='+encodeURIComponent(s.id)+'#hub/project'})),
-        ...[...groups.map(g=>({title:labels(g.label),href:'#hub/'+g.id})),...facetButtons().filter(b=>b.dataset.tab!=='agora').map(b=>({title:facetLabel(b.dataset.tab),href:'#hub/'+b.dataset.tab}))].filter(x=>x.title.toLocaleLowerCase().includes(q))].slice(0,12);
+        ...[...groups.map(g=>({title:labels(g.label),href:'#hub/'+g.id})),...facetButtons().filter(b=>b.dataset.tab!=='agora'&&!groups.some(g=>g.id===b.dataset.tab)).map(b=>({title:facetLabel(b.dataset.tab),href:'#hub/'+b.dataset.tab}))].filter(x=>x.title.toLocaleLowerCase().includes(q))].slice(0,12);
     };
     window.hubProjects = () => spaces;
     window.hubFacetLabel = facetLabel;
@@ -606,6 +616,11 @@
       apps = event.detail.apps || [];
       const signature = JSON.stringify(apps.map(app => [app.id, app.name]));
       if (signature !== appsSignature) { appsSignature = signature; if (route === 'home') show('home'); }
+    });
+    window.addEventListener('hub:snapshot', event => {
+      const s = event.detail.snapshot || {}, rows = s.sparks?.sparks;
+      if (!rows || !rows.length && s.placement?.ok === false) return;          // not read yet: the menu stays as it was
+      if (setWorkshop(rows.length > 0)) { if (route === 'workshop') show(route); else { navigation(); contextTools(); } }
     });
     window.addEventListener('hashchange', fromLocation); window.addEventListener('popstate', fromLocation);
     import('/ui/production_decisions.js').then(({watchPendingCount}) => watchPendingCount('*', setGlobalDecisionCount));

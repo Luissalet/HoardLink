@@ -66,7 +66,7 @@
       const id = tab.dataset.tab;
       if (id === 'agora') continue;
       const title = window.hubFacetLabel?.(id) || tab.querySelector('b')?.textContent || id;
-      add(id, title, tr('Pestaña', 'Tab'), id);
+      add(id, title, tr('Pestaña', 'Tab'), id === 'workshop' ? 'workshop sparks trabajos agentes jobs' : id);
     }
     add('resources', tr('Estado y conexiones', 'Status and connections'), tr('Sistema', 'System'), 'gpu reservas carriles');
     return out;

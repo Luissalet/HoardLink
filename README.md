@@ -72,7 +72,7 @@ Hoard Hub is the centre of the Hoard family of local apps: it gathers your thing
 - Memory per GPU, queued leases and browser lanes per domain ([GPU work](docs/gpu-work.md)).
 - Faustus, Hermes and Prometheus can live on the PC or on a DGX Spark, with a one-click change ([placement](docs/placement.md)).
 - Home shows each Spark: on or off, temperature, GPU, memory and what it carries. If the Spark of Faustus goes off and another one goes on with it, the Hub says which and opens it there ([the Sparks](docs/facets/sparks.md)).
-- The workshop turns the Sparks into machines for agents and heavy jobs, closes one by one and gives them back to the model, always saying before what stops and how long it takes ([workshop](docs/facets/workshop.md)).
+- **Workshop**, in the menu: what each Spark is doing, the orders for agents and the jobs under way. It turns the Sparks into machines for agents and heavy jobs, closes them one by one and gives them back to the model, always saying before what stops and how long it takes ([workshop](docs/facets/workshop.md)).
 
 **Agora**
 - The space of the coding agents and the person: tasks, threads, debates with evidence, decisions, reviews tied to what was delivered, direct messages and a page per agent. A router chooses who answers when nobody is named.

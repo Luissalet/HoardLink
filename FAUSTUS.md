@@ -303,7 +303,7 @@ Prometheus it carries. `relay` is there when another Spark went on with Faustus 
 
 ## The workshop: the Sparks for agents and heavy jobs
 
-When the language model is not needed the Sparks are a workshop. `hub_workshop_brief` says everything needed to work there, with the state of
+When the language model is not needed the Sparks are a workshop. Its page is **Taller** / **Workshop** in the menu (`#hub/workshop`). `hub_workshop_brief` says everything needed to work there, with the state of
 that moment: read it when somebody mentions the Sparks or the workshop, instead of asking. `hub_workshop_status` measures what each one does.
 `hub_workshop_open {preview: true}` says who is using the model and what is unloaded: tell the person, and open only when they said so;
 `hub_workshop_close` loads it again and checks that it answers. `hub_workshop_job {kind, inputs, params}` queues a mesh, pictures, a transcription,

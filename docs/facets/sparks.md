@@ -2,7 +2,7 @@
 
 Home and System → Status have a **Sparks** card under the GPUs: a line for each Spark with whether it is on, which of Faustus,
 Hermes and Prometheus it carries, the model or the workshop it is for, the memory in use, the temperature and the GPU. A line
-opens System → Sparks ([the workshop](workshop.md)), where they are changed. Without Sparks there is no card.
+opens [the workshop](workshop.md), where they are changed. Without Sparks there is no card.
 
 | Who says it | What | When |
 |---|---|---|
