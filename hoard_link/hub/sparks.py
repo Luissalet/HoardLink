@@ -195,12 +195,18 @@ class SparksFacet(Facet):
             s, m = told.get(n["id"]), measured[n["id"]]
             row: dict[str, Any] = {"id": n["id"], "on": bool((s or {}).get("online") or m is not None or posts.get(n["id"]))}
             if s and s.get("online"):
-                row.update({k: s.get(k) for k in ("temp_c", "gpu", "cpu", "power_w", "agents")}, mode=s.get("mode") or "", model=(s.get("model") or {}).get("title") or "",
+                row.update({k: s.get(k) for k in ("temp_c", "gpu", "cpu", "power_w", "agents")}, work=self._work(s) if s.get("mode") == "workshop" else None, mode=s.get("mode") or "", model=(s.get("model") or {}).get("title") or "",
                            memory={k: (s.get("memory") or {}).get(k) for k in ("used", "total")})
             elif m:
                 row.update(m)
             rows.append(row)
         return {"checked": time.time(), "source": "prometheus" if told else "ssh", "rows": rows}
+
+    @staticmethod
+    def _work(spark: dict[str, Any]) -> Optional[dict[str, Any]]:
+        """Which pieces its jobs are on and, when none has come for a while, for how long: a workshop nobody is looking after."""
+        w = spark.get("work")
+        return {"pieces": [str(p) for p in w.get("pieces") or []][:4], "late_s": w.get("waiting_s") if w.get("late") else None} if isinstance(w, dict) else None
 
     def _measure(self, node: dict[str, str]) -> Optional[dict[str, Any]]:
         """Its figures over SSH; None when it cannot be reached."""

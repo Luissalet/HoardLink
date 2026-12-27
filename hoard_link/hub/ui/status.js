@@ -141,11 +141,13 @@
       const m = s.memory || {}, known = m.used != null && m.total, track = node('span', 'hub-bar');
       if (known) { const u = node('span', 'u'); u.style.width = Math.min(100, m.used / m.total * 100) + '%'; track.append(u); }
       const carries = (s.carries || []).join(', ').replace(/, ([^,]*)$/, tr(' y $1', ' and $1'));
-      const use = s.model || (USE[s.mode] ? tr(...USE[s.mode]) + (s.mode === 'workshop' && s.agents ? ` · ${s.agents} ${tr(s.agents === 1 ? 'agente' : 'agentes', s.agents === 1 ? 'agent' : 'agents')}` : '') : '');
+      const work = s.work || {}, late = work.late_s ? work.late_s < 5400 ? `${Math.round(work.late_s / 60)} min` : `${Math.round(work.late_s / 3600)} h` : '';
+      const on_it = late ? ` · ${late} ${tr('sin trabajo', 'without work')}` : work.pieces?.length ? ` · ${work.pieces.join(', ')}` : '';
+      const use = s.model || (USE[s.mode] ? tr(...USE[s.mode]) + (s.mode === 'workshop' && s.agents ? ` · ${s.agents} ${tr(s.agents === 1 ? 'agente' : 'agentes', s.agents === 1 ? 'agent' : 'agents')}` : '') + on_it : '');
       const says = s.on == null ? tr('Comprobando', 'Checking') : !s.on ? tr('Apagada o sin red', 'Off or out of reach') : [carries, use].filter(Boolean).join(' · ') || tr('Libre', 'Free');
-      const figures = s.on ? [s.temp_c != null ? `${Math.round(s.temp_c)} °C` : '', s.gpu != null ? `GPU ${Math.round(s.gpu)} %` : '', known ? `${whole(m.used)}/${whole(m.total)} GiB` : ''] : ['', '', ''];
+      const figures = s.on ? [s.temp_c != null ? `${Math.round(s.temp_c)} °C` : '', s.cpu != null ? `CPU ${Math.round(s.cpu)} %` : '', s.gpu != null ? `GPU ${Math.round(s.gpu)} %` : '', known ? `${whole(m.used)}/${whole(m.total)} GiB` : ''] : ['', '', '', ''];
       row.title = [place(s.name), says, ...figures.filter(Boolean), s.power_w != null && s.on ? `${Math.round(s.power_w)} W` : ''].filter(Boolean).join('\n');
-      row.append(node('span', 'hub-dot is-' + state), node('b', '', place(s.name)), node('span', 'hub-spark-says', says), track, ...figures.map((f, i) => node('span', 'hub-gpu-num hub-spark-n' + i + (i === 0 && s.temp_c >= 85 ? ' is-hot' : ''), f)));
+      row.append(node('span', 'hub-dot is-' + state), node('b', '', place(s.name)), node('span', 'hub-spark-says' + (late && !s.model ? ' is-late' : ''), says), track, ...figures.map((f, i) => node('span', 'hub-gpu-num hub-spark-n' + i + (i === 0 && s.temp_c >= 85 ? ' is-hot' : ''), f)));
       list.append(row);
     }
     tile.append(head, list);

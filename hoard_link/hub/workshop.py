@@ -218,7 +218,7 @@ class WorkshopFacet(Facet):
         if not status:
             return {"ok": False, "code": "prometheus_unavailable", "error": self._seen[1].get("error")}
         sparks = [{"id": s["id"], "name": s["name"], "mode": s["mode"], "working": s.get("working"), "reserved": (s.get("reserved") or {}).get("en"), "agents": s.get("agents"), "free_gb": round(((s.get("memory") or {}).get("available") or 0) / 1e9),
-                   "gpu": s.get("gpu"), "temp_c": s.get("temp_c"), "model": (s.get("model") or {}).get("title"), "doing": [{k: d.get(k) for k in ("kind", "name", "what", "progress")} for d in s["doing"][:12]]} for s in status["sparks"]]
+                   "cpu": s.get("cpu"), "gpu": s.get("gpu"), "temp_c": s.get("temp_c"), "work": s.get("work"), "model": (s.get("model") or {}).get("title"), "doing": [{k: d.get(k) for k in ("kind", "name", "what", "progress")} for d in s["doing"][:12]]} for s in status["sparks"]]
         op = status.get("operation") or {}
         return {"ok": True, "mode": status["mode"], "sparks": sparks, "returns": status.get("returns"), "demand": status.get("demand"), "limits": status.get("limits"),
                 "operation": {k: op.get(k) for k in ("kind", "state", "progress", "left_s", "error", "answer")} if op else None, "model": {k: (status.get("model") or {}).get(k) for k in ("recipe", "title", "state", "load_s")},

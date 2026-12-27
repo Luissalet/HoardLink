@@ -203,3 +203,31 @@ def test_the_workshop_is_in_the_menu_of_who_has_sparks(house, page, monkeypatch)
     finally:
         server.shutdown()
         server.server_close()
+
+
+def test_the_card_says_what_each_workshop_is_on(house, page):  # noqa: F811
+    def work(pieces, late=False, waiting=40.0):
+        return {"pieces": pieces, "running": 0, "queued": 0, "last": None, "waiting_s": waiting, "late": late}
+
+    house.ssh["Spark3"] = dict(UP)
+    house.told = {"sparks": [{"id": n.lower(), "name": n, "online": True, "mode": m, "temp_c": 45.0, "gpu": 0.0, "cpu": c, "power_w": 5.0, "agents": a, "model": None,
+                              "memory": {"used": 5 * GB, "total": 128 * GB}, "work": w} for n, m, c, a, w in (
+        ("Spark1", "workshop", 0.4, 0, work(["Aurora"], True, 1500.0)), ("Spark2", "workshop", 41.2, 1, work(["Boomer", "Sandy"])), ("Spark3", "free", 3.0, 0, work([])), ("Spark4", "workshop", 1.0, 0, None))]}
+    house.read()
+    house.hub.placement._refresh_remote_health = lambda: None
+    house.facet._refresh = lambda: None
+    server = serve(house.hub)
+    try:
+        page.goto(ui_url(house.hub, "/#hub/home"))
+        rows = page.locator(".hub-home-status:not(.hub-system-overview) .hub-tile-sparks .hub-spark")
+        rows.nth(3).wait_for()
+        says = rows.locator(".hub-spark-says").all_inner_texts()
+        assert [s.split("Prometheus")[-1].strip(" ·") for s in says] == ["Taller · 25 min sin trabajo", "Taller · 1 agente · Boomer, Sandy", "", "Taller"]
+        assert rows.locator(".is-late").count() == 1 and "CPU 41 %" in rows.nth(1).inner_text() and "GPU 0 %" in rows.nth(1).inner_text()
+        for width in (1440, 390):
+            page.set_viewport_size({"width": width, "height": 900})
+            assert page.evaluate("document.documentElement.scrollWidth") <= width
+        assert page.problems == []
+    finally:
+        server.shutdown()
+        server.server_close()

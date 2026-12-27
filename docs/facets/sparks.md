@@ -1,8 +1,8 @@
 # The Sparks, one by one (facet `sparks`)
 
 Home and System → Status have a **Sparks** card under the GPUs: a line for each Spark with whether it is on, which of Faustus,
-Hermes and Prometheus it carries, the model or the workshop it is for, the memory in use, the temperature and the GPU. A line
-opens [the workshop](workshop.md), where they are changed. Without Sparks there is no card.
+Hermes and Prometheus it carries, the model or the workshop it is for, the memory in use, the temperature, the processor and the GPU. In the workshop it also says
+which pieces its jobs are on, or for how long nobody has sent one. A line opens [the workshop](workshop.md), where they are changed. Without Sparks there is no card.
 
 | Who says it | What | When |
 |---|---|---|
