@@ -175,10 +175,14 @@
     if (!state.node) box.appendChild(el("p", "muted", missingNode()));
     if (state.location === "sparks" && !job.running) {
       if (state.node) {
-        if (job.ok !== false) box.appendChild(el("p", null, t("on_spark", { node: state.node })));
+        if (job.ok !== false && !state.remote?.relay) box.appendChild(el("p", null, t("on_spark", { node: state.node })));      // the tile above says where they are when another Spark went on
         box.appendChild(health());
       }
-      const urls = state.urls || {};
+      const urls = { ...state.urls }, away = state.remote?.relay;
+      if (away && !away.home_on) for (const app of Object.keys(urls)) {          // its own Spark is off: the address of the one that went on, if it has one
+        if (!state.remote.apps?.[app]?.where || !away.url) delete urls[app];
+        else { const u = new URL(urls[app]); u.hostname = new URL(away.url).hostname; urls[app] = u.href; }
+      }
       if (Object.keys(urls).length) {
         box.appendChild(el("p", "muted", t("links")));
         const ul = el("ul", "placement-links");
@@ -187,7 +191,7 @@
           const a = el("a", null, url.replace(/^https:\/\//, "")); a.href = url; a.target = "_blank"; a.rel = "noopener"; li.appendChild(a); ul.appendChild(li);
         }
         box.appendChild(ul);
-      } else if (state.node) box.appendChild(el("p", "muted", t("no_links")));
+      } else if (state.node && !away) box.appendChild(el("p", "muted", t("no_links")));
       box.appendChild(el("p", "muted", t("paused"))); box.appendChild(list(state.paused_on_spark));
       const row = el("div", "placement-actions");
       const upd = el("button", "hub-btn ghost", t("update")); upd.type = "button"; upd.title = t("update_hint");
@@ -211,7 +215,7 @@
     const wrap = el("div", "placement-health-box");
     if (remote.checked && remote.ok === false) {
       wrap.appendChild(el("p", "placement-error", `${t("h_unreachable", { node: state.node })} ${remote.error || ""}`));
-      return wrap;
+      if (!remote.relay) return wrap;
     }
     const ul = el("ul", "placement-health");
     for (const app of state.apps || []) {
@@ -221,7 +225,7 @@
       li.dataset.app = app; li.dataset.state = s;
       li.title = h ? `systemd: ${h.service} · HTTP ${h.http}` : "";
       li.append(el("span", "hub-dot is-" + s), el("b", null, app[0].toUpperCase() + app.slice(1)),
-                el("span", "muted", !remote.checked ? t("h_checking") : t("h_" + s)));
+                el("span", "muted", (!remote.checked ? t("h_checking") : t("h_" + s)) + (h?.where ? ` · ${h.where.replace(/^spark\s*(\d)/i, "Spark $1")}` : "")));
       ul.appendChild(li);
     }
     wrap.appendChild(ul);

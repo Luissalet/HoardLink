@@ -160,6 +160,15 @@ body #hub-content .tab-body { padding:14px 16px; border-radius:10px; }
 .hub-gpu-detail { grid-column:2 / -1; display:grid; gap:3px; overflow-wrap:anywhere; color:var(--text); line-height:1.35; }
 .hub-gpu-free { color:var(--muted); }
 .hub-gpu-num { font-family:var(--mono); font-size:var(--hub-fs-1, 12px); white-space:nowrap; }
+.hub-home-status .hub-tile-sparks { grid-column:1/-1; }
+.hub-spark-rows { display:grid; gap:5px; }
+.hub-spark { display:grid; grid-template-columns:8px 62px minmax(0,1.1fr) minmax(40px,1fr) 46px 64px 84px; align-items:center; gap:8px; color:var(--muted); text-decoration:none; font-size:var(--hub-fs-1, 12px); }
+.hub-spark b { color:var(--text); white-space:nowrap; }
+.hub-spark-says { color:var(--text); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.hub-spark .hub-gpu-num { text-align:right; }
+.hub-spark .is-hot { color:var(--amber); font-weight:650; }
+.hub-spark:hover .hub-spark-says { text-decoration:underline; }
+@media (max-width:640px) { .hub-spark { grid-template-columns:8px 62px minmax(0,1fr) auto auto; } .hub-spark .hub-bar, .hub-spark-n1 { display:none; } }
 
 /* ---- launcher ------------------------------------------------------------------------------------------- */
 .hub-launch-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(230px,1fr)); gap:6px; }

@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import os
 import re
 import shlex
@@ -37,6 +38,7 @@ from ..proc import kill_tree, pid_alive
 from . import placement_remote as pr
 from .travel_state import node_home
 
+logger = logging.getLogger("hoard_hub.placement")
 APPS = ("faustus", "hermes", "prometheus")
 STACK = "~/faustus-stack"
 SPARK_HOME = "/home/luissalet"
@@ -102,6 +104,7 @@ HERMES_PATH_KEYS = [(db, key) for db, key, _ in HERMES_KEYS]
 PROMETHEUS_PATH_KEYS = ["recipes_dir"]
 # Another Spark may have gone on with the apps while this one was off (Prometheus, docs/RELAY.md). Its folder says who is in charge.
 RELAY_STATUS = "python3 ~/.local/share/prometheus-house/relay/post.py status 2>/dev/null || true"
+RELAYED = ("faustus", "hermes")         # the ones another Spark goes on with; Prometheus stays with its own
 MARKER = "placement-elsewhere.json"
 NO_NODE = "No hay una Spark de destino configurada. / No target Spark is configured."
 REMOTE_COPY = ("La Spark conserva la copia vigente. El PC sigue parado hasta completar el retorno de los datos. "
@@ -290,9 +293,36 @@ class Placement:
         except Exception as exc:  # noqa: BLE001 - an unreachable Spark is an answer too
             return {"checked": time.time(), "ok": False, "apps": {}, "error": str(exc)[-300:]}
 
+    def _with_relay(self, state: dict[str, Any], result: dict[str, Any]) -> dict[str, Any]:
+        """``result`` with Faustus and Hermes as they are on the Spark that went on with them while theirs was off, and which one
+        it is (``relay``). Without that, or while nobody says so, ``result`` as it came."""
+        sparks = self.hub.facet("sparks") if hasattr(self.hub, "facet") else None
+        if self.here or sparks is None or not state.get("node"):
+            return result
+        try:
+            relay = sparks.relay()
+        except Exception:  # noqa: BLE001 - what the node itself says still counts
+            logger.debug("relay", exc_info=True)
+            return result
+        if not relay or sparks.key(relay["holder"]) == sparks.key(state["node"]["name"]):
+            return result
+        targets = {app: target for app, target in remote_health_targets().items() if app in RELAYED}
+        try:
+            there = self._parse_health(self._ssh(self._health_command(targets), timeout=20, node=relay["ssh"]), RELAYED) if relay["ssh"] else {}
+        except Exception as exc:  # noqa: BLE001 - it says it is in charge and SSH does not reach it
+            there = {}
+            relay = {**relay, "error": str(exc)[-300:]}
+        apps = dict(result["apps"])
+        for app in RELAYED:
+            here = apps.get(app) or {}
+            # Its own Spark, once back, passes on what arrives at its address: the usual links work again.
+            apps[app] = {"service": "relay", "http": "000", "healthy": False, **{k: v for k, v in (there.get(app) or {}).items() if k != "service"},
+                         "where": relay["holder"], "door": bool(here.get("healthy"))}
+        return {**result, "apps": apps, "relay": {k: v for k, v in relay.items() if k != "ssh"}}
+
     def _refresh_remote_health(self) -> None:
         state = self.state()
-        result = self.read_remote_health(remote_health_targets(state.get("urls")))
+        result = self._with_relay(state, self.read_remote_health(remote_health_targets(state.get("urls"))))
         current = self.state()
         with self._lock:
             if (not (current.get("job") or {}).get("running")
@@ -318,8 +348,11 @@ class Placement:
         node = data["node"]["name"]
         health = self.remote_health()
         app = (health.get("apps") or {}).get(app_id)
+        relay = health.get("relay") if app and app.get("where") else None
         if health.get("checked") is None:
             state, detail = "starting", f"Comprobando en {node}…"
+        elif relay:
+            return self._relayed_app(app_id, app, relay, health, data)
         elif not health.get("ok"):
             state, detail = "down", f"No se pudo consultar {node}: {health.get('error') or 'sin respuesta'}"
         elif app and app["healthy"]:
@@ -330,6 +363,25 @@ class Placement:
             state, detail = "down", f"Parado en {node} (servicio {(app or {}).get('service', 'desconocido')})"
         urls = self._own_urls(data) if self.here else data.get("urls") or {}
         return {"state": state, "where": node, "url": urls.get(app_id) or "", "detail": detail, "checked": health.get("checked")}
+
+    @staticmethod
+    def _relayed_app(app_id: str, app: dict[str, Any], relay: dict[str, Any], health: dict[str, Any], data: dict[str, Any]) -> dict[str, Any]:
+        """Faustus or Hermes on the Spark that went on with it: up, on its way or not, there; and the address that reaches it now."""
+        usual, door = (data.get("urls") or {}).get(app_id) or "", urlsplit(relay.get("url") or "")
+        url, parts = usual, urlsplit(usual)
+        if door.hostname and not app.get("door"):          # its own Spark is off: the address of the one that went on
+            url = f"{door.scheme}://{door.hostname}{f':{parts.port}' if parts.port else ''}{parts.path}"
+        since = time.strftime("%H:%M", time.localtime(float(relay.get("since") or 0)))
+        where = relay["holder"]
+        if app["healthy"]:
+            state, detail = "running", f"En marcha en {where} desde las {since} (HTTP {app['http']})"
+        elif relay.get("failed"):
+            state, detail = "down", f"{where} intentó seguir y no pudo"
+        elif relay.get("error") or relay.get("ready"):
+            state, detail = "down", f"No responde en {where}: {relay.get('error') or 'HTTP ' + app['http']}"
+        else:
+            state, detail = "starting", f"Arrancando en {where}"
+        return {"state": state, "where": where, "url": url, "detail": detail, "checked": health.get("checked")}
 
     def local_block(self, app_id: str) -> Optional[str]:
         """Why ``app_id`` must not start on this PC now (None = it may). The switch itself is always allowed."""
@@ -353,17 +405,17 @@ class Placement:
             raise PlacementError(NO_NODE)
         return node["ssh"]
 
-    def _ssh(self, command: str, timeout: float = 120, input: Optional[str] = None) -> str:
+    def _ssh(self, command: str, timeout: float = 120, input: Optional[str] = None, *, node: Optional[str] = None) -> str:
         # Bytes both ways: text mode on Windows would turn every "\n" sent into "\r\n" and read the Spark's UTF-8 as cp1252.
         # With nothing to send, ssh's own stdin is /dev/null: the remote command sees end-of-input at once instead of
         # waiting on a pipe that never closes, which is what left "sshd: …@notty" sessions behind on the Spark.
-        r = self._run(["bash", "-c", command] if self.here else ["ssh", *SSH_OPTS, self._node(), command], capture_output=True, timeout=timeout,
+        r = self._run(["bash", "-c", command] if self.here and node is None else ["ssh", *SSH_OPTS, node or self._node(), command], capture_output=True, timeout=timeout,
                       input=input.encode("utf-8") if input is not None else None,
                       stdin=None if input is not None else subprocess.DEVNULL, creationflags=_flags())
         out = (r.stdout or b"").decode("utf-8", errors="replace")
         if r.returncode != 0:
             err = (r.stderr or b"").decode("utf-8", errors="replace")
-            raise PlacementError(f"ssh {self._node()}: {(err or out).strip()[-400:]}")
+            raise PlacementError(f"ssh {node or self._node()}: {(err or out).strip()[-400:]}")
         return out
 
     def _ssh_step(self, command: str, timeout: float = SSH_STEP_TIMEOUT_S, input: Optional[str] = None,

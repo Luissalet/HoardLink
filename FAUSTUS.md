@@ -82,7 +82,7 @@ Si el módulo de una app alojada está apagado, figura como `down` con `hosted_o
 Si un servidor de modelos rechaza las credenciales, el enlace indica `credentials_rejected`
 y la espera entre consultas aumenta hasta 10 minutos.
 
-[Turno de noche](docs/facets/night.md) · [Miniapps](docs/facets/miniapps.md) · [Taller](docs/facets/workshop.md) · [Escuchar luego](docs/facets/listen.md) · [Anuario](docs/YEARBOOK.md) · [Panel de memoria](docs/facets/knowledge-status.md) · [Manifiestos](docs/facets/manifests.md) ·
+[Turno de noche](docs/facets/night.md) · [Miniapps](docs/facets/miniapps.md) · [Sparks](docs/facets/sparks.md) · [Taller](docs/facets/workshop.md) · [Escuchar luego](docs/facets/listen.md) · [Anuario](docs/YEARBOOK.md) · [Panel de memoria](docs/facets/knowledge-status.md) · [Manifiestos](docs/facets/manifests.md) ·
 [Permisos de las rutas](docs/facets/route-auth.md)
 
 ## Apps kept alive
@@ -295,6 +295,11 @@ in their words («arriba derecha», «vertical izquierda», «principal» or its
 `hub_screens_place {mode?, force?, dry_run?}` puts everything of a mode in its place. A window the person moved by hand stays unless `force`: use it only when they ask
 for everything back. `undo: true` returns to how it was, `dark` turns the views off, `identify` writes each monitor's name on it.
 `hub_screens_save {now: true}` keeps how everything is. See `docs/facets/screens.md`.
+
+## The Sparks one by one
+
+`hub_sparks_status` says which are on, their temperature, GPU and memory, the model or workshop each is for and which of Faustus, Hermes and
+Prometheus it carries. `relay` is there when another Spark went on with Faustus and Hermes because theirs was off. `docs/facets/sparks.md`.
 
 ## The workshop: the Sparks for agents and heavy jobs
 

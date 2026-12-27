@@ -71,6 +71,7 @@ Hoard Hub es el centro de la familia de aplicaciones locales Hoard: reúne tus c
 - La cola del modelo: quien espera una respuesta va primero, y lo de fondo se pausa y sigue sin perder una palabra. Se ve quién lo tiene, quién espera, cuánto gasta cada app y qué se pidió y no se atendió ([cola](docs/commons/model-queue.md)).
 - Memoria por GPU, reservas en cola y carriles de navegador por dominio ([trabajo de GPU](docs/gpu-work.md)).
 - Faustus, Hermes y Prometheus pueden vivir en el PC o en una DGX Spark, con un cambio de un clic ([colocación](docs/placement.md)).
+- Inicio enseña cada Spark: encendida o apagada, temperatura, GPU, memoria y qué lleva. Si la de Faustus se apaga y otra sigue con él, el Hub dice cuál y lo abre allí ([las Sparks](docs/facets/sparks.md)).
 - El taller convierte las Sparks en máquinas para agentes y trabajos pesados, las cierra una a una y las devuelve al modelo, y dice siempre antes qué se para y cuánto tarda ([taller](docs/facets/workshop.md)).
 
 **Ágora**

@@ -542,6 +542,7 @@ class Hub:
         kept = set(keepalive.apps()) if sampled and keepalive is not None and not isolated else set()
         for a in apps:
             a["keep_alive"] = any(app_id in kept for app_id in equivalent_ids(a["id"]))
+        sparks = self.facet("sparks")
         return {
             "service": SERVICE,
             "version": HUB_VERSION,
@@ -552,6 +553,7 @@ class Hub:
             "faustus": faustus,
             "placement": ({"ok": True, "location": "pc", "isolated": True} if isolated
                           else self.placement.status() if sampled else {"ok": False, "location": "unknown"}),
+            "sparks": (sparks.view() if sparks is not None and sampled and not isolated else {"ok": True, "checked": None, "sparks": []}),
             "profiles": profiles["profiles"],
             "hub": {"url": self.config.url, "data_dir": self.config.data_dir, "uptime_s": int(time.time() - self.started_at),
                     "browser": desktop.find_browser(self.config.browser) if sampled and not isolated else None,

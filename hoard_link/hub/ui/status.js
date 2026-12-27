@@ -42,7 +42,7 @@
     const state = elsewhere ? 'elsewhere' : fPending.has('stop') ? 'stopping' : fPending.has('start') ? 'starting' : f.reachable ? 'running' : f.listening ? 'busy' : 'down';
     // On the Spark: what the Spark itself says (service up and answering), not this PC's empty port.
     const remote = elsewhere && !pl.job?.running ? (f.remote_state || 'starting') : '';
-    const node = pl.node || 'Spark';
+    const node = place(f.where || pl.node || 'Spark');          // another Spark may have gone on with it while its own was off
     const remoteLabel = {running: tr('En marcha en ', 'Running on ') + node, starting: (pl.remote?.checked ? tr('Arrancando en ', 'Starting on ') : tr('Comprobando en ', 'Checking on ')) + node, down: tr('No responde en ', 'Not answering on ') + node};
     const label = {elsewhere: pl.job?.running ? tr('Trasladándose…', 'Moving…') : (remoteLabel[remote] || tr('En ', 'On ') + node), running: tr('En marcha', 'Running'), busy: tr('Ocupado, no responde', 'Busy, not answering'), starting: tr('Arrancando…', 'Starting…'), stopping: tr('Parando…', 'Stopping…'), down: f.available === false ? tr('No instalado', 'Not installed') : tr('Apagado', 'Off')}[state];
     let port = '';
@@ -51,6 +51,16 @@
     const cls = 'is-' + state + (remote ? ' is-' + remote : pl.job?.running ? ' is-starting' : '');
     return {f, state, label, port, cls, remote};
   }
+  // Its own Spark was off and another went on with Faustus and Hermes: which, since when, and what comes next.
+  function relayed(pl) {
+    const r = pl?.remote?.relay; if (!r) return '';
+    const at = new Date(r.since * 1000).toLocaleTimeString(es() ? 'es-ES' : 'en-GB', {hour: '2-digit', minute: '2-digit'}), on = place(r.holder), home = place(r.home);
+    if (r.failed) return tr(`La ${home} no responde y la ${on} no pudo seguir con Faustus y Hermes.`, `${home} does not answer and ${on} could not go on with Faustus and Hermes.`);
+    const now = tr(`Faustus y Hermes están en la ${on} desde las ${at}.`, `Faustus and Hermes are on ${on} since ${at}.`);
+    if (r.planned) return now + ' ' + tr('Vuelven cuando lo digas, desde Prometheus.', 'They come back when you say so, from Prometheus.');
+    return now + ' ' + (r.home_on ? tr(`La ${home} ya está encendida y los recupera sola cuando no los uses.`, `${home} is on again and takes them back by itself when they are quiet.`) : shut(pl) ? tr(`La ${home} está apagada: para abrirlos desde aquí hay que encenderla.`, `${home} is off: it has to be switched on to open them from here.`) : tr(`La ${home} está apagada.`, `${home} is off.`));
+  }
+  const shut = pl => { const r = pl?.remote?.relay; return !!r && !r.home_on && !r.url; };      // they work, at an address nobody can reach from here
   function button(label, cls, onclick, {disabled = false, title = ''} = {}) {
     const b = node('button', cls, label); b.type = 'button'; b.onclick = onclick; b.disabled = disabled; if (title) b.title = title; return b;
   }
@@ -58,8 +68,8 @@
     const {f, state} = faustus();
     const out = [];
     if (state === 'elsewhere') {
-      const url = snap?.placement?.urls?.faustus;
-      if (url) { const open = node('a', 'hub-btn hub-btn-primary', tr('Abrir', 'Open')); open.href = url; open.target = '_blank'; open.rel = 'noopener'; open.title = url; out.push(open); }
+      const url = f.remote_url || snap?.placement?.urls?.faustus;
+      if (url && !shut(snap?.placement)) { const open = node('a', 'hub-btn hub-btn-primary', tr('Abrir', 'Open')); open.href = url; open.target = '_blank'; open.rel = 'noopener'; open.title = url; out.push(open); }
       return out;
     }
     if ((f.reachable || f.listening) && f.url) {
@@ -118,6 +128,30 @@
     const dot = document.querySelector('.hub-connection-dot'); if (dot) dot.classList.add('is-on');
   }
 
+  // ---- the Sparks, one line each (snapshot.sparks) -----------------------------------------------------------
+  const USE = {workshop: ['Taller', 'Workshop'], preparing: ['Preparando el taller', 'Preparing the workshop'], closing: ['Cerrando el taller', 'Closing the workshop'], loading: ['Cargando el modelo', 'Loading the model'], unloading: ['Descargando el modelo', 'Unloading the model']};
+  function sparksTile() {
+    const data = snap?.sparks, rows = data?.sparks || []; if (!rows.length) return null;
+    const tile = node('section', 'hub-tile hub-tile-sparks'), head = node('div', 'hub-tile-head');
+    const on = rows.filter(s => s.on).length, whole = b => Math.round(b / 2 ** 30);
+    head.append(node('h2', '', 'Sparks'), node('span', 'hub-tile-state', data.checked ? `${on} ${tr('de', 'of')} ${rows.length} ${tr(on === 1 ? 'encendida' : 'encendidas', 'on')}` : tr('Consultando…', 'Checking…')));
+    const list = node('div', 'hub-spark-rows');
+    for (const s of rows) {
+      const state = s.on == null ? 'unknown' : s.on ? 'running' : 'down', row = node('a', 'hub-spark is-' + state); row.href = '#hub/workshop'; row.dataset.spark = s.id;
+      const m = s.memory || {}, known = m.used != null && m.total, track = node('span', 'hub-bar');
+      if (known) { const u = node('span', 'u'); u.style.width = Math.min(100, m.used / m.total * 100) + '%'; track.append(u); }
+      const carries = (s.carries || []).join(', ').replace(/, ([^,]*)$/, tr(' y $1', ' and $1'));
+      const use = s.model || (USE[s.mode] ? tr(...USE[s.mode]) + (s.mode === 'workshop' && s.agents ? ` · ${s.agents} ${tr(s.agents === 1 ? 'agente' : 'agentes', s.agents === 1 ? 'agent' : 'agents')}` : '') : '');
+      const says = s.on == null ? tr('Comprobando', 'Checking') : !s.on ? tr('Apagada o sin red', 'Off or out of reach') : [carries, use].filter(Boolean).join(' · ') || tr('Libre', 'Free');
+      const figures = s.on ? [s.temp_c != null ? `${Math.round(s.temp_c)} °C` : '', s.gpu != null ? `GPU ${Math.round(s.gpu)} %` : '', known ? `${whole(m.used)}/${whole(m.total)} GiB` : ''] : ['', '', ''];
+      row.title = [place(s.name), says, ...figures.filter(Boolean), s.power_w != null && s.on ? `${Math.round(s.power_w)} W` : ''].filter(Boolean).join('\n');
+      row.append(node('span', 'hub-dot is-' + state), node('b', '', place(s.name)), node('span', 'hub-spark-says', says), track, ...figures.map((f, i) => node('span', 'hub-gpu-num hub-spark-n' + i + (i === 0 && s.temp_c >= 85 ? ' is-hot' : ''), f)));
+      list.append(row);
+    }
+    tile.append(head, list);
+    return tile;
+  }
+
   // ---- home overview ------------------------------------------------------------------------------------------
   function overview(box) {
     box.replaceChildren();
@@ -127,7 +161,7 @@
     const head = node('div', 'hub-tile-head'); head.append(node('span', 'hub-dot'), node('h2', '', 'Faustus'), node('span', 'hub-tile-state', label));
     const moving = snap?.placement?.job?.running;
     const sub = state === 'elsewhere' ? (moving ? tr('Cambiando de ubicación junto a Hermes y Prometheus; abajo ves cada paso.', 'Changing place with Hermes and Prometheus; each step shows below.')
-      : tr('Corre en la Spark junto a Hermes y Prometheus.', 'Runs on the Spark with Hermes and Prometheus.'))
+      : relayed(snap?.placement) || tr('Corre en la Spark junto a Hermes y Prometheus.', 'Runs on the Spark with Hermes and Prometheus.'))
       : f.reachable ? (f.url || '').replace(/^https?:\/\//, '')
       : f.listening ? tr(`Su puerto sigue abierto (PID ${f.pid}) pero no contesta en 3 s: suele ser un turno largo bloqueándolo. Espera o páralo.`, `Its port is still open (PID ${f.pid}) but it does not answer within 3 s, usually a long turn blocking it. Wait or stop it.`)
       : tr('Tu espacio de trabajo con modelos. Arráncalo desde aquí.', 'Your model workspace. Start it from here.');
@@ -176,6 +210,7 @@
     gz.append(bars);
     if (leases) gz.append(node('p', 'hub-tile-sub', tr('Azul: en uso · Morado: reserva sin usar', 'Blue: in use · Purple: unused reservation')));
     box.append(fz, hz, gz);
+    const sz = sparksTile(); if (sz) box.append(sz);
   }
 
   // ---- compact launcher -------------------------------------------------------------------------------------
